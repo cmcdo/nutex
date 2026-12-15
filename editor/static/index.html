@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live LaTeX</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main id="split">
+  <div id="sidebar-edge" class="edge-tab" title="Show the files (Ctrl+\)" hidden><span>›</span></div>
+  <aside id="sidebar" hidden>
+    <div id="files-view">
+      <div class="sidebar-head">
+        <span id="project-name" class="sidebar-title"></span>
+        <button id="open-folder" class="sidebar-link" type="button" title="Open another folder (the system's folder dialog)">Open…</button>
+      </div>
+      <ul id="file-list" class="sidebar-list"></ul>
+    </div>
+    <details id="schemes">
+      <summary>Appearance</summary>
+      <label>Editor <select id="editor-scheme"></select></label>
+      <label>PDF <select id="pdf-scheme-select"></select></label>
+      <label>Rounded pages <input id="rounded-pages" type="checkbox"></label>
+    </details>
+    <div id="sidebar-hide" class="edge-tab" title="Hide the files (Ctrl+\)"><span>‹</span></div>
+  </aside>
+  <section id="editor-pane">
+    <div id="editor"></div>
+  </section>
+  <div id="divider" title="Drag to resize"></div>
+  <section id="preview-pane">
+    <!-- Inside the preview, so that it goes with it into the viewer window.
+         The PDF's colour scheme: black becomes the ink, white the paper (the
+         slopes and intercepts are set by app.js); on a dark paper the hues are
+         turned first, so that colours keep their hue once lightness is flipped. -->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <filter id="pdf-scheme" color-interpolation-filters="sRGB">
+        <feColorMatrix id="pdf-scheme-hue" type="hueRotate" values="0"/>
+        <feComponentTransfer>
+          <feFuncR id="pdf-scheme-r" type="linear" slope="1" intercept="0"/>
+          <feFuncG id="pdf-scheme-g" type="linear" slope="1" intercept="0"/>
+          <feFuncB id="pdf-scheme-b" type="linear" slope="1" intercept="0"/>
+        </feComponentTransfer>
+      </filter>
+    </svg>
+    <div id="pages" tabindex="0"></div>
+    <button id="popout" type="button" title="Open the PDF in its own window">⧉</button>
+    <div id="problems" hidden>
+      <ol id="problem-list" hidden></ol>
+      <button id="problem-badge" type="button"></button>
+    </div>
+  </section>
+</main>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

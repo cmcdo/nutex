@@ -1,0 +1,522 @@
+:root {
+  --bg: #ffffff;
+  --fg: #1f2328;
+  --muted: #656d76;
+  --border: #d0d7de;
+  --preview-bg: #e6e8eb;
+  --error-fg: #b42318;
+  --error-line: rgba(207, 34, 46, 0.55);
+  --error-line-bg: rgba(207, 34, 46, 0.05);
+  --popup-bg: #ffffff;
+  --sidebar-bg: #f6f8fa;
+  --row-hover: rgba(0, 0, 0, 0.05);
+  --row-current: rgba(9, 105, 218, 0.12);
+  --accent: #0969da;
+  /* The cursor's place on the PDF; the pages are white in either theme. */
+  --sync: #1a73e8;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #282c34;
+    --fg: #abb2bf;
+    --muted: #7d8590;
+    --border: #181a1f;
+    --preview-bg: #21252b;
+    --error-fg: #e88690;
+    --error-line: rgba(224, 108, 117, 0.6);
+    --error-line-bg: rgba(224, 108, 117, 0.06);
+    --popup-bg: #2c313a;
+    --sidebar-bg: #21252b;
+    --row-hover: rgba(255, 255, 255, 0.05);
+    --row-current: rgba(97, 175, 239, 0.18);
+    --accent: #61afef;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  height: 100%;
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: system-ui, sans-serif;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+#split {
+  position: relative; /* the left-edge strip is placed in it */
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+#editor-pane {
+  position: relative; /* the sidebar toggle floats in its top-left corner */
+  width: 50%;
+  min-width: 200px;
+  overflow: hidden;
+}
+
+/* The files sidebar: gone entirely when closed. */
+#sidebar {
+  position: relative; /* its hide tab sits on its right edge */
+  width: 240px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--border);
+  font-size: 13px;
+  min-height: 0;
+}
+
+#sidebar[hidden] {
+  display: none;
+}
+
+#files-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.sidebar-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 10px 12px 6px 12px;
+}
+
+.sidebar-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+#sidebar button {
+  font: inherit;
+  color: inherit;
+}
+
+/* A plain text action, no box. */
+.sidebar-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted) !important;
+  font-size: 12px !important;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sidebar-link:hover:enabled {
+  color: var(--accent) !important;
+}
+
+.sidebar-link:disabled {
+  cursor: default;
+}
+
+.sidebar-list {
+  flex: 1;
+  overflow: auto;
+  margin: 0;
+  padding: 2px 0;
+  list-style: none;
+}
+
+.sidebar-list .row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 3px 12px;
+  border: none;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sidebar-list .row:hover:enabled {
+  background: var(--row-hover);
+}
+
+.sidebar-list .row.current {
+  background: var(--row-current);
+}
+
+.sidebar-list .row:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.sidebar-list .twisty {
+  display: inline-block;
+  width: 12px;
+  color: var(--muted);
+}
+
+.sidebar-list .name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-list .badge {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.sidebar-list .set-main {
+  visibility: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.sidebar-list .set-main:hover {
+  color: var(--accent);
+}
+
+.sidebar-list li:hover .set-main {
+  visibility: visible;
+}
+
+.sidebar-note {
+  padding: 4px 12px;
+  color: var(--muted);
+}
+
+/* Appearance: one quiet line at the foot, opened when wanted. */
+#schemes {
+  padding: 6px 12px 8px 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#schemes summary {
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+#schemes summary::-webkit-details-marker {
+  display: none;
+}
+
+#schemes summary::before {
+  content: "▸ ";
+}
+
+#schemes[open] summary::before {
+  content: "▾ ";
+}
+
+#schemes summary:hover {
+  color: var(--fg);
+}
+
+#schemes label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+#schemes select {
+  width: 140px;
+  padding: 1px 0;
+  border: none;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: right;
+  cursor: pointer;
+}
+
+#schemes select option {
+  background: var(--popup-bg);
+}
+
+#schemes input[type="checkbox"] {
+  accent-color: var(--accent);
+  margin: 0;
+}
+
+/* Showing and hiding the files: the same small tab on the edge it opens
+   from. A strip along the edge, invisible until hovered: the window's left
+   edge while the files are hidden (›), the files' right edge while they
+   show (‹). */
+.edge-tab {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 400; /* above CodeMirror's panels (the vim status bar), at 300 */
+  width: 8px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.edge-tab[hidden] {
+  display: none;
+}
+
+#sidebar-edge {
+  left: 0;
+}
+
+#sidebar-hide {
+  left: 100%; /* just right of the files' border, over the editor's edge */
+}
+
+.edge-tab span {
+  width: 12px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0 6px 6px 0;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 12px;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.edge-tab:hover span {
+  opacity: 1;
+}
+
+#editor, #editor .cm-editor {
+  height: 100%;
+}
+
+#editor .cm-scroller {
+  font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  line-height: 1.6;
+}
+
+#divider {
+  width: 5px;
+  cursor: col-resize;
+  background: var(--border);
+}
+
+#preview-pane {
+  position: relative; /* the errors pane floats over its bottom edge */
+  flex: 1;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  background: var(--preview-bg);
+}
+
+#pages {
+  position: relative; /* page offsets are measured from here */
+  flex: 1;
+  overflow: auto;
+  scrollbar-gutter: stable; /* pages are sized to the width left beside the scrollbar */
+  padding: 16px;
+}
+
+#pages.panning {
+  cursor: grabbing;
+}
+
+#pages:focus {
+  outline: none; /* focused by a click, only so Ctrl+= zooms the PDF */
+}
+
+#pages .page {
+  position: relative; /* the cursor marker is placed in it */
+  margin: 0 auto 16px auto;
+  background: var(--paper, white); /* until drawn; set by the PDF scheme */
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
+#pages .page canvas {
+  display: block;
+}
+
+/* Opens the PDF in its own window (and back): shown while the pointer is
+   over the preview, in its top-right corner clear of the scrollbar. */
+#popout {
+  position: absolute;
+  top: 8px;
+  right: 22px;
+  z-index: 5;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--popup-bg);
+  color: var(--fg);
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0;
+  transition: opacity 0.12s;
+  cursor: pointer;
+}
+
+#preview-pane:hover #popout {
+  opacity: 0.7;
+}
+
+#preview-pane:hover #popout:hover {
+  opacity: 1;
+}
+
+/* The preview is in the viewer window: the editor takes the whole width. */
+#split.popped #divider {
+  display: none;
+}
+
+#split.popped #editor-pane {
+  flex: 1;
+  width: auto !important; /* over a width set by dragging the divider */
+}
+
+/* Rounded page corners (an option in the sidebar). */
+#pages.rounded .page {
+  border-radius: 10px;
+  overflow: hidden; /* clips the canvas to the corners */
+}
+
+/* A PDF colour scheme other than plain paper (app.js sets the filter up). */
+#pages.recoloured .page canvas {
+  filter: url(#pdf-scheme);
+}
+
+/* A failed build: a small badge in the preview's bottom-right corner, which
+   opens the list of errors above it. It floats, so it never moves the pages. */
+#problems {
+  position: absolute;
+  right: 24px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: calc(100% - 48px);
+}
+
+#problems[hidden], #problem-list[hidden] {
+  display: none;
+}
+
+#problem-badge {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 3px 10px 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--popup-bg);
+  color: var(--error-fg);
+  font: 12px system-ui, sans-serif;
+  opacity: 0.9;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  cursor: pointer;
+}
+
+#problem-badge::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--error-fg);
+  vertical-align: 1px;
+}
+
+#problem-badge:hover {
+  opacity: 1;
+}
+
+#problem-list {
+  width: 560px;
+  max-width: 100%;
+  max-height: 50vh;
+  overflow: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--popup-bg);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+
+#problem-list button {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg);
+  font: 12px system-ui, sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+
+#problem-list button:hover:enabled {
+  background: var(--error-line-bg);
+}
+
+#problem-list button:disabled {
+  cursor: default;
+}
+
+#problem-list .problem-head {
+  color: var(--error-fg);
+}
+
+#problem-list pre {
+  margin: 4px 0 0 0;
+  color: var(--muted);
+  font: 11px "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  white-space: pre-wrap;
+}
+
+/* An editor line a build error points at. */
+#editor .cm-error-line {
+  box-shadow: inset 2px 0 0 var(--error-line);
+  background-color: var(--error-line-bg);
+}
+
+/* Where the editor's cursor is on the PDF: a caret before (or after) the
+   glyph made from the character at the cursor. Dimmed when the line is on
+   no page (yet). */
+.sync-marker {
+  position: absolute;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--sync);
+  pointer-events: none;
+}
+
+.sync-marker.dim {
+  opacity: 0.3;
+}
+
+.sync-marker[hidden] {
+  display: none;
+}

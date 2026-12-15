@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PDF · Live LaTeX</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<!-- The editor's page moves its PDF preview in here (app.js, "viewer
+     window"); closing this window puts it back. -->
+<script>
+if (window.opener !== null && typeof window.opener.liveLatexViewerReady === "function") {
+  window.opener.liveLatexViewerReady(window);
+} else {
+  document.body.textContent = "Open the PDF window from the editor's page.";
+}
+</script>
+</body>
+</html>

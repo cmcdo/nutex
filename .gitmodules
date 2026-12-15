@@ -1,0 +1,3 @@
+[submodule "biber"]
+	path = biber
+	url = https://github.com/cmcdo/nutex-biber.git

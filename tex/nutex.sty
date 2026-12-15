@@ -1,0 +1,26 @@
+% nutex.sty: Clayton's choices for documents that load it.
+%
+%   \NuTeX               the logo: N, a lowered u, then \TeX, so the letters rise and fall as TeX's own E does.
+%   indexsort=LANGUAGE   the indexes of the document (makeidx's and imakeidx's, nomencl's, glossaries' made by makeindex) are
+%                        sorted by the Unicode collation of LANGUAGE, as Biber sorts a bibliography, and their letter groups are
+%                        the language's: in French "Éclair" is under E, in Swedish "Ärlig" under Ä after Z, in Czech "chata"
+%                        under Ch after H. LANGUAGE is a babel or polyglossia name (swedish, ngerman, czech) or a locale (sv,
+%                        de_phonebook, es_traditional). The package writes \jobname-indexsort.ist, which sets nuindex's
+%                        sort_locale and nothing else; NuTeX's build passes it to every index it makes (README.md). Without
+%                        the option nothing is written, and indexes are sorted as makeindex sorts them.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{nutex}[2026/12/10 Clayton's choices: the NuTeX logo, the sorting of indexes]
+\DeclareRobustCommand\NuTeX{N\kern-.06em\lower.5ex\hbox{u}\kern-.12em\TeX\@}
+\def\nutex@indexsort{}
+\DeclareKeys[nutex]{indexsort.store=\nutex@indexsort}
+\ProcessKeyOptions[nutex]
+\ifx\nutex@indexsort\@empty
+\else
+  \newwrite\nutex@ist
+  \immediate\openout\nutex@ist=\jobname-indexsort.ist\relax
+  \immediate\write\nutex@ist{\@percentchar\space Written by nutex.sty (indexsort=\nutex@indexsort): every index is sorted by
+    the Unicode collation of this language.}
+  \immediate\write\nutex@ist{sort_locale "\nutex@indexsort"}
+  \immediate\closeout\nutex@ist
+\fi
+\endinput
