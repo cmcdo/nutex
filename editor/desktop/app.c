@@ -263,7 +263,7 @@ struct View {
     unsigned first, last;
     bool glyph[32], keep, success, marked;
     unsigned pixels, base;
-    unsigned line, column, target, x, y;
+    unsigned line, column, target, x, y, size;
     bool cancel;
 };
 static void nudge(struct View *v, char kind, unsigned id);
@@ -357,13 +357,26 @@ static bool locate(const char *name, struct View *v, bool before) {
         !(x >= 0 && x < 1000000 && y >= 0 && y < 1000000)) {
         return g_str_has_prefix(answer, "sync ") || g_str_has_prefix(answer, "error sync");
     }
-    unsigned left = x * 100, top = y * 100;
-    if (v->target == page && v->x == left && v->y == top) {
+    // x/y bound the glyph, not the insertion point. Older sync replies
+    // only supply a box, so estimate a normal text baseline.
+    double caret, base, size;
+    if (sscanf(answer, "sync page=%*u x=%*f y=%*f w=%*f h=%*f col=%*u caret=%lf base=%lf size=%lf",
+               &caret, &base, &size) == 3 && caret >= 0 && caret < 1000000 &&
+        base >= 0 && base < 1000000 && size > 0 && size < 10000) {
+        x = caret;
+        y = base;
+    } else {
+        size = 10;
+        y += 8;
+    }
+    unsigned left = x * 100 + .5, top = y * 100 + .5, em = size * 100 + .5;
+    if (v->target == page && v->x == left && v->y == top && v->size == em) {
         return true;
     }
     v->target = page;
     v->x = left;
     v->y = top;
+    v->size = em;
     if (!v->first) {
         return true; // Read-only caret query, no live frame.
     }
@@ -380,6 +393,7 @@ static bool locate(const char *name, struct View *v, bool before) {
     word(msg, top);
     word(msg, v->first);
     word(msg, v->last);
+    word(msg, em);
     frame(msg);
     return true;
 }
@@ -689,7 +703,7 @@ static const char *action(char *op, const char *data, GString *out, const char *
             return "Caret sync failed";
         }
         if (point.target) {
-            g_string_printf(out, "%u %u %u", point.target, point.x, point.y);
+            g_string_printf(out, "%u %u %u %u", point.target, point.x, point.y, point.size);
         }
         return NULL;
     }

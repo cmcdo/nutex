@@ -35,7 +35,8 @@ post live 'Text \undefinedXYZ.' | grep -q 'Draft: undefined command'
 post draft off
 post build '' | grep -q '^Built in '
 cp main.pdf before.pdf
-post caret '1 3' | grep -Eq '^1 [0-9]+ [0-9]+$'
+post caret '1 3' | grep -Eq '^1 [0-9]+ [0-9]+ [1-9][0-9]*$'
+test "$(post caret '1 8' | cut -d' ' -f2)" -gt "$(post caret '1 7' | cut -d' ' -f2)"
 cmp before.pdf main.pdf
 post 'live?first=1&last=1' 'Unsaved edit.' > stream
 grep -aq NUGP stream

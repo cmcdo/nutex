@@ -363,7 +363,35 @@ function followCaret(typing=false,area=measurePane()){
  updatePosition({row,column});
 }
 for(const event of ['blur','mousedown','pointerdown','compositionstart'])src.addEventListener(event,nativeCaret);
+function indent(outdent){
+ const a=src.selectionStart,b=src.selectionEnd,dir=src.selectionDirection;
+ if(a===b&&!outdent){
+  src.setRangeText('    ',a,b,'end');
+ }else{
+  const start=a?sourceText.lastIndexOf('\n',a-1)+1:0;
+  // Do not indent the next line if only its preceding newline was selected.
+  const end=b>a&&sourceText[b-1]==='\n'?b-1:b;
+  const newline=sourceText.indexOf('\n',end);
+  const stop=newline<0?sourceText.length:newline;
+  const lines=sourceText.slice(start,stop).split('\n');
+  let first=0,total=0;
+  for(let i=0;i<lines.length;i++){
+   const old=lines[i];
+   lines[i]=outdent?old.replace(/^(?:\t| {1,4})/,''):'    '+old;
+   total+=lines[i].length-old.length;
+   if(!i)first=total;
+  }
+  if(!total)return;
+  src.setRangeText(lines.join('\n'),start,stop,'end');
+  const left=Math.max(start,a+first);
+  src.setSelectionRange(left,Math.max(left,b+total),dir);
+ }
+ src.oninput({isComposing:false});
+}
 src.addEventListener('keydown',e=>{
+ if(e.key==='Tab'&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.isComposing){
+  e.preventDefault();indent(e.shiftKey);return;
+ }
  if(e.ctrlKey||e.altKey||e.metaKey||(e.key.length!==1&&e.key!=='Backspace'&&e.key!=='Delete'))nativeCaret();
 });
 pane.addEventListener('scroll',()=>highlight());
@@ -620,9 +648,9 @@ let caretPoint=null,lookupTimer=0,lookupId=0;
 function markPDF(point){
  caretPoint=point;
  if(!point||!paperWidths[point.page-1]){pdfCaret.remove();return}
- const scale=width/paperWidths[point.page-1],h=Math.max(10,Math.round(12*scale));
+ const scale=width/paperWidths[point.page-1],h=Math.max(10,Math.round(point.size*scale));
  pdfCaret.style.left=Math.round(point.x*scale)+'px';
- pdfCaret.style.top=Math.round(offsets[point.page-1]+point.y*scale-h*.85)+'px';
+ pdfCaret.style.top=Math.round(offsets[point.page-1]+point.y*scale-h*.8)+'px';
  pdfCaret.style.height=h+'px';
  if(!pdfCaret.parentNode)sheets.appendChild(pdfCaret);
 }
@@ -636,8 +664,8 @@ function queryCaret(){
   const at=viewport(),reply=await api('caret',(row+1)+' '+bytes);
   if(id!==lookupId)return;
   if(!reply){markPDF(null);return}
-  const [page,x,y]=reply.split(' ').map(Number);
-  const point={page,x:x/100,y:y/100};
+  const [page,x,y,size]=reply.split(' ').map(Number);
+  const point={page,x:x/100,y:y/100,size:size/100};
   if(unchangedView(at))reveal(point);else markPDF(point);
  }),35);
 }
@@ -702,7 +730,7 @@ function receiveNudge(bytes){
   }
   if(kind==='S'){
    if(!unchangedView(job.at)){job.missed=true;return}
-   job.point={page:n,x:data.getUint32(9,true)/100,y:data.getUint32(13,true)/100};
+   job.point={page:n,x:data.getUint32(9,true)/100,y:data.getUint32(13,true)/100,size:data.getUint32(25,true)/100};
    // A jump may leave an edge of the old viewport in sight. Reconcile
    // any such page outside the requested range with the committed PDF.
    const first=data.getUint32(17,true),last=data.getUint32(21,true);
