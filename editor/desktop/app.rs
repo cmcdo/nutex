@@ -382,11 +382,17 @@ fn handle(mut s: TcpStream, app: &mut App, host: &str, prefix: &str) -> Result<(
     if method == Some("GET") && op.starts_with("page/") {
         if let (Some(main), Ok(n)) = (&app.main, op[5..].split('?').next().unwrap().parse::<u16>())
         {
+            let width = op
+                .split_once("?w=")
+                .and_then(|(_, args)| args.split('&').next()?.parse::<u16>().ok())
+                .unwrap_or(1250)
+                .clamp(64, 3072);
             let pdf = main.with_extension("pdf");
             if !pdf.is_symlink() && pdf.is_file() {
                 let out = Command::new(app.bin.join("preview"))
                     .arg(pdf)
                     .arg(n.to_string())
+                    .arg(width.to_string())
                     .output()?;
                 if out.status.success() {
                     return reply(&mut s, "200 OK", "image/png", &out.stdout);
@@ -448,31 +454,30 @@ fn main() -> Result<()> {
         bin: rt.0.clone(),
     };
     let listener = TcpListener::bind("127.0.0.1:0")?;
-    listener.set_nonblocking(true)?;
     let host = listener.local_addr()?.to_string();
     let prefix = format!("/{}/", nonce()?);
     let mut window = Command::new(rt.0.join("browser"))
         .arg("--app")
         .arg(format!("http://{host}{prefix}"))
         .spawn()?;
+    // Block for a request instead of polling every 15 ms. Closing the window
+    // wakes the listener even when the editor has been idle for hours.
+    let addr = listener.local_addr()?;
+    let (done, status) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let _ = done.send(window.wait());
+        let _ = TcpStream::connect(addr);
+    });
     loop {
-        match listener.accept() {
-            Ok((s, _)) => {
-                s.set_nonblocking(false)?;
-                if let Err(e) = handle(s, &mut app, &host, &prefix) {
-                    eprintln!("{e}")
-                }
+        let (s, _) = listener.accept()?;
+        if let Ok(exit) = status.try_recv() {
+            if !exit?.success() {
+                return Err(err("Helios exited unsuccessfully"));
             }
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                if let Some(status) = window.try_wait()? {
-                    if !status.success() {
-                        return Err(err("Helios exited unsuccessfully"));
-                    }
-                    break;
-                }
-                thread::sleep(Duration::from_millis(15))
-            }
-            Err(e) => return Err(e),
+            break;
+        }
+        if let Err(e) = handle(s, &mut app, &host, &prefix) {
+            eprintln!("{e}")
         }
     }
     Ok(())

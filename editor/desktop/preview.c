@@ -1,19 +1,47 @@
 /* One page per process: do not retain a second copy of a large document. */
 #include <poppler.h>
+#include <png.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 
-static cairo_status_t send_png(void *out, const unsigned char *data, unsigned n) {
-    if (fwrite(data, 1, n, out) != n) {
-        return CAIRO_STATUS_WRITE_ERROR;
+/* Lossless, but favour quick local delivery over compressing white space. */
+static int send_png(cairo_surface_t *surface) {
+    cairo_surface_flush(surface);
+    png_structp png = png_create_write_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
+    if (!png) {
+        return 1;
     }
-    return CAIRO_STATUS_SUCCESS;
+    png_infop info = png_create_info_struct(png);
+    if (!info || setjmp(png_jmpbuf(png))) {
+        png_destroy_write_struct(&png, &info);
+        return 1;
+    }
+    png_init_io(png, stdout);
+    int height = cairo_image_surface_get_height(surface);
+    png_set_IHDR(png, info, cairo_image_surface_get_width(surface), height, 8,
+                 PNG_COLOR_TYPE_RGB, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
+    png_set_compression_level(png, 1);
+    png_set_filter(png, PNG_FILTER_TYPE_BASE, PNG_FILTER_NONE);
+    png_write_info(png, info);
+#if G_BYTE_ORDER == G_LITTLE_ENDIAN
+    png_set_bgr(png);
+    png_set_filler(png, 0, PNG_FILLER_AFTER);
+#else
+    png_set_filler(png, 0, PNG_FILLER_BEFORE);
+#endif
+    unsigned char *data = cairo_image_surface_get_data(surface);
+    for (int y = 0; y < height; y++) {
+        png_write_row(png, data + y * cairo_image_surface_get_stride(surface));
+    }
+    png_write_end(png, info);
+    png_destroy_write_struct(&png, &info);
+    return fflush(stdout) != 0;
 }
 
 int main(int argc, char **argv) {
-    if (argc != 3) {
+    if (argc != 3 && argc != 4) {
         return 1;
     }
     char *uri = g_filename_to_uri(argv[1], NULL, NULL);
@@ -57,8 +85,15 @@ int main(int argc, char **argv) {
     if (!isfinite(w) || !isfinite(h) || w < 1 || h < 1) {
         return 1;
     }
-    double scale = fmin(1250 / w, 1900 / h);
-    cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_RGB24, ceil(w * scale), ceil(h * scale));
+    int width = 1250;
+    if (argc == 4) {
+        width = atoi(argv[3]);
+    }
+    if (width < 1 || width > 3072) {
+        return 1;
+    }
+    double scale = fmin(width / w, 4096 / h);
+    cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_RGB24, fmax(1, round(w * scale)), fmax(1, round(h * scale)));
     cairo_t *cr = cairo_create(surface);
     cairo_set_source_rgb(cr, 1, 1, 1);
     cairo_paint(cr);
@@ -66,7 +101,7 @@ int main(int argc, char **argv) {
     poppler_page_render(page, cr);
     int failed = cairo_status(cr) != CAIRO_STATUS_SUCCESS;
     if (!failed) {
-        failed = cairo_surface_write_to_png_stream(surface, send_png, stdout) != CAIRO_STATUS_SUCCESS;
+        failed = send_png(surface);
     }
     cairo_destroy(cr);
     cairo_surface_destroy(surface);

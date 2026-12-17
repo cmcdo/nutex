@@ -13,4 +13,4 @@ all: $(OUT)/preview
 
 $(OUT)/preview: preview.c
 	mkdir -p $(OUT)
-	$(CC) -Wall -Wextra -Werror -O2 -o $@ $< $$(pkg-config --cflags --libs poppler-glib) -lm
+	$(CC) -Wall -Wextra -Werror -O2 -o $@ $< $$(pkg-config --cflags --libs poppler-glib libpng) -lm

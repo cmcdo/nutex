@@ -1,15 +1,79 @@
 <!doctype html><html><head><meta charset="utf-8"><title>NuTeX Studio</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#161b23;color:#dce1e9;font:14px sans-serif}header,footer,.bar{display:flex;align-items:center;gap:10px;padding:0 14px}header{height:56px;background:#1d2530;border-bottom:1px solid #384352}strong{font: bold 23px serif;color:#97e6d3;margin-right:14px}button,input{font:inherit;border:1px solid #415063;border-radius:5px;color:inherit;background:#273343;padding:7px 11px;cursor:pointer}button:hover{background:#354761}#build{background:#98e5cd;color:#15342d;border:0;font-weight:bold}main{display:flex;height:calc(100vh - 90px)}aside{width:20%;padding:15px 10px;overflow:auto;background:#1c232e}section{width:41%;min-width:0;border-left:1px solid #354150}article{width:39%;min-width:0;background:#333c49}.bar{height:46px;background:#222c39;overflow:hidden}#source{display:block;width:100%;height:calc(100% - 46px);padding:20px;font:15px/1.6 monospace;color:#e0e7ef;background:#151b24;border:none;outline:none;resize:none;tab-size:4}#view{overflow:auto;height:calc(100% - 46px);padding:14px}img{display:block;width:100%;box-shadow:0 3px 15px #171923}footer{height:34px;font-size:13px;background:#203339;color:#a2e6d4}#title,#root,#file,#status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}#root{margin:12px 0;font:12px monospace;color:#a2b8ce}#files button{display:block;width:100%;text-align:left;margin:1px 0;border:none;background:transparent;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#files button:hover{background:#293949}.folder{color:#8cddd2}#new{width:100%;margin-top:10px}#sheets{position:relative;width:100%}.sheet{position:absolute;left:0;right:0;background:white;color:#253242}.sheet img{height:100%}#counter{flex:1;text-align:center}#live.active{color:#98e5cd;border-color:#58988a}#note{padding:14px;color:#d2dce8}small{letter-spacing:2px;color:#a6b4c4}#save,#build{min-width:74px}
+html,body{height:100%;overflow:hidden}
+main,section,article{min-height:0;overflow:hidden}
+#code{overflow:auto;height:calc(100% - 46px);background:#151b24}
+#canvas{position:relative}
+#source,#ink{font:15px/24px monospace;white-space:pre;tab-size:4;margin:0}
+#source{color:transparent;caret-color:#f7fcff;background:transparent;overflow:hidden}
+#ink{position:absolute;pointer-events:none;left:20px;top:20px;color:#e0e7ef}
+#ink div{height:24px}
+.command{color:#89cdfa}.keyword{color:#c9a6ff}.brace{color:#f5bf71}.comment{color:#81ac92}.math{color:#ff8e99}
+body.paper,body.paper #code{background:#fbfaf7;color:#253242}
+.paper header,.paper aside,.paper .bar{background:#e9edf1;color:#273549}
+.paper #root,.paper .folder,.paper strong,.paper small,.paper #live.active{color:#195f63}
+.paper button,.paper input{background:#f9fafc;border-color:#adb8c2;color:#253242}
+.paper #files button:hover,.paper button:hover{background:#d6e2ed}
+.paper #ink{color:#223246}.paper #source{caret-color:#131824}
+.paper .keyword{color:#8131aa}.paper .command{color:#005f9d}.paper .comment{color:#35724f}.paper .brace{color:#a65500}.paper .math{color:#b32a55}
 </style></head><body>
-<header><strong>NuTeX</strong><span id="title">Choose a main document</span><button id="main">Set main</button><button id="save">Save</button><button id="build">Build PDF</button></header>
+<header><strong>NuTeX</strong><span id="title">Choose a main document</span><button id="theme">Light</button><button id="main">Set main</button><button id="save">Save</button><button id="build">Build PDF</button></header>
 <main><aside><small>EXPLORER</small><div id="root"></div><div id="files"></div><input id="new" placeholder="New file + Enter"></aside>
-<section><div class="bar"><span id="file">Open a file to begin</span><span id="dirty"></span></div><textarea id="source" spellcheck="false" disabled></textarea></section>
-<article><div class="bar"><small>PREVIEW</small><span id="counter"></span><button id="live">Live off</button></div><div id="view"><div id="note">Build PDF or enable live preview for a trusted document.</div><div id="sheets"></div></div></article></main>
+<section><div class="bar"><span id="file">Open a file to begin</span><span id="dirty"></span></div><div id="code"><div id="canvas"><textarea wrap="off" id="source" spellcheck="false" disabled></textarea><div id="ink" aria-hidden="true"></div></div></div></section>
+<article><div class="bar"><small>PDF</small><button id="zoom" title="Change PDF zoom">Fit</button><span id="counter"></span><button id="live">Live off</button></div><div id="view"><div id="note">Build PDF or enable live preview for a trusted document.</div><div id="sheets"></div></div></article></main>
 <footer><span id="status">Ready</span>Ctrl+S save · Ctrl+Enter build</footer>
 <script>
 const $=id=>document.getElementById(id), src=$('source');
 let saved='', main='', current='';
+// A transparent textarea owns input, selection and the caret. Paint only
+// the visible source lines, with the same fixed line step and no soft wraps.
+const pane=$('code'), ink=$('ink');
+const lineStep=24, inset=20;
+let rows=[],firstRow=-1,lastRow=-1;
+function colourLine(line){
+ const row=document.createElement('div');
+ const re=/\\(?:[a-zA-Z@]+|.)|%.*|[{}\[\]]|\$\$?|[&^_#]/g;
+ let at=0,match;
+ while((match=re.exec(line))!==null){
+  if(match.index>at)row.appendChild(document.createTextNode(line.slice(at,match.index)));
+  const t=match[0],span=document.createElement('span');
+  span.className=t[0]==='%'?'comment':t[0]==='\\'?(/^\\(begin|end|section|chapter|documentclass|usepackage)$/.test(t)?'keyword':'command'):/^[{}\[\]]/.test(t)?'brace':'math';
+  span.textContent=t;row.appendChild(span);at=re.lastIndex;
+ }
+ if(at<line.length)row.appendChild(document.createTextNode(line.slice(at)));
+ return row;
+}
+function highlight(){
+ const first=Math.max(0,Math.floor(pane.scrollTop/lineStep)-8);
+ const last=Math.min(rows.length,first+Math.ceil(pane.clientHeight/lineStep)+18);
+ if(first===firstRow&&last===lastRow)return;
+ firstRow=first;lastRow=last;
+ ink.style.top=(inset+first*lineStep)+'px';ink.textContent='';
+ for(let i=first;i<last;i++)ink.appendChild(colourLine(rows[i]));
+}
+function refreshCode(){
+ rows=src.value.split('\n');
+ let longest=0;
+ for(const line of rows)longest=Math.max(longest,line.length);
+ src.style.width=Math.max(pane.clientWidth,2*inset+Math.ceil(longest*9.1)+16)+'px';
+ src.style.height=Math.max(pane.clientHeight,2*inset+rows.length*lineStep)+'px';
+ firstRow=-1;highlight();
+}
+function followCaret(){
+ const prefix=src.value.slice(0,src.selectionEnd);
+ const top=inset+(prefix.split('\n').length-1)*lineStep;
+ if(top<pane.scrollTop)pane.scrollTop=Math.max(0,top-inset);
+ else if(top+lineStep>pane.scrollTop+pane.clientHeight)pane.scrollTop=top+lineStep+inset-pane.clientHeight;
+ const x=inset+(prefix.length-prefix.lastIndexOf('\n')-1)*9.03;
+ if(x<pane.scrollLeft)pane.scrollLeft=Math.max(0,x-inset);
+ else if(x+4>pane.scrollLeft+pane.clientWidth)pane.scrollLeft=x+inset-pane.clientWidth;
+ highlight();
+}
+pane.addEventListener('scroll',highlight);
+window.addEventListener('resize',refreshCode);
+src.addEventListener('keyup',e=>{if(/^(Arrow|Home|End)/.test(e.key))followCaret()});
+$('theme').onclick=()=>{document.body.classList.toggle('paper');$('theme').textContent=document.body.classList.contains('paper')?'Dark':'Light'};
 function statusText(s){$('status').textContent=s}
 async function api(op,text=''){
  const response=await fetch(location.pathname+op,{method:'POST',body:text});
@@ -32,13 +96,19 @@ async function openFile(op,name){
  if(src.value!==saved)throw Error('Save your edits before changing files.');
  clearTimeout(timer);src.disabled=true;try{const file=await api(op,name);if(!file)return;
  const split=file.indexOf('\n');current=file.slice(0,split);$('file').textContent=current.split('/').pop();
- src.value=file.slice(split+1);saved=src.value;$('dirty').textContent='';statusText(current);
+ src.value=file.slice(split+1);saved=src.value;pane.scrollTop=0;pane.scrollLeft=0;refreshCode();$('dirty').textContent='';statusText(current);
  }finally{src.disabled=!current}
 }
 async function save(){if(!current)throw Error('Open a document first');const text=src.value;if(saved!==text){await api('save',text);saved=text;markDirty()}statusText('Saved '+current)}
 // Lay out all page sizes, but only keep bitmaps for the viewport and its neighbours.
 const view=$('view'), sheets=$('sheets');
-let ratios=[], offsets=[], width=0, revision=0;
+let ratios=[], offsets=[], width=0, revision=0, zoom=1;
+function targetWidth(){return Math.max(1,Math.round((view.clientWidth-28)*zoom))}
+$('zoom').onclick=()=>{
+ zoom=zoom===1?1.25:zoom===1.25?1.5:zoom===1.5?2:1;
+ $('zoom').textContent=zoom===1?'Fit':(zoom*100)+'%';
+ layoutPages();
+};
 const shown=new Map();
 function firstPage(y){
  let lo=0,hi=ratios.length;
@@ -50,19 +120,21 @@ function drawPages(){
  const top=view.scrollTop, first=firstPage(top), last=firstPage(top+view.clientHeight);
  $('counter').textContent=(firstPage(top+view.clientHeight/2)+1)+' / '+ratios.length;
  for(const [i,box] of shown){
-  if(i<first-1||i>last+1){box.remove();shown.delete(i)}
+  if(i<first||i>last||i>=ratios.length){box.remove();shown.delete(i)}
  }
- for(let i=Math.max(0,first-1);i<=Math.min(last+1,ratios.length-1);i++){
+ for(let i=first;i<=last;i++){
   let box=shown.get(i);
   if(!box){box=document.createElement('div');box.className='sheet';sheets.appendChild(box);shown.set(i,box)}
   box.style.top=offsets[i]+'px';box.style.height=(offsets[i+1]-offsets[i]-14)+'px';
-  if(box.version===revision)continue;
+  const pixels=Math.min(3072,Math.max(64,Math.round(width*(window.devicePixelRatio||1))));
+  if(box.version===revision&&box.pixels===pixels)continue;
+  box.pixels=pixels;
   box.version=revision;
   const img=document.createElement('img'), version=revision;
   img.alt='Page '+(i+1);
-  img.onload=()=>{if(box.version===version&&shown.get(i)===box){box.textContent='';box.appendChild(img)}};
-  img.onerror=()=>{if(box.version===version&&shown.get(i)===box)box.textContent='Page unavailable'};
-  img.src=location.pathname+'page/'+(i+1)+'?v='+version;
+  img.onload=()=>{if(box.version===version&&box.pixels===pixels&&shown.get(i)===box){box.textContent='';box.appendChild(img)}};
+  img.onerror=()=>{if(box.version===version&&box.pixels===pixels&&shown.get(i)===box)box.textContent='Page unavailable'};
+  img.src=location.pathname+'page/'+(i+1)+'?w='+pixels+'&v='+version;
  }
 }
 function layoutPages(){
@@ -72,8 +144,8 @@ function layoutPages(){
  if(offsets.length>1){page=0;while(page+2<offsets.length&&offsets[page+1]<=top)page++}
  page=Math.min(page,ratios.length-1);
  const fraction=page<0?0:(top-offsets[page])/(offsets[page+1]-offsets[page]);
- width=Math.max(1,view.clientWidth-28);offsets=[0];
- for(const ratio of ratios)offsets.push(offsets[offsets.length-1]+Math.ceil(width*ratio)+14);
+ width=targetWidth();sheets.style.width=width+'px';offsets=[0];
+ for(const ratio of ratios)offsets.push(offsets[offsets.length-1]+Math.round(width*ratio)+14);
  sheets.style.height=offsets[ratios.length]+'px';
  if(page>=0)view.scrollTop=offsets[page]+Math.max(0,Math.min(1,fraction))*(offsets[page+1]-offsets[page]);
  drawPages();
@@ -85,7 +157,7 @@ function showBuild(result){
  const sizes=lines.map(Number);
  if(!sizes.length||sizes.some(x=>!Number.isFinite(x)||x<=0))throw Error('Invalid PDF page sizes');
  $('note').style.display='none';revision++;
- if(sizes.length===ratios.length&&sizes.every((x,i)=>x===ratios[i])&&width===view.clientWidth-28){drawPages();return}
+ if(sizes.length===ratios.length&&sizes.every((x,i)=>x===ratios[i])&&width===targetWidth()){drawPages();return}
  // Preserve the page and relative position when the document reflows.
  ratios=sizes;
  layoutPages();
@@ -101,7 +173,7 @@ function schedule(){
  const seq=changes, file=current;
  timer=setTimeout(()=>run(async()=>{
   if(live&&seq===changes&&file===current)await compile(false);
- }),160);
+ }),40);
 }
 async function compile(manual){
  clearTimeout(timer);
@@ -128,7 +200,7 @@ $('save').onclick=()=>run(async()=>{
 });
 $('build').onclick=()=>run(()=>compile(true));
 function markDirty(){$('dirty').textContent=src.value===saved?'':'● Unsaved'}
-src.oninput=()=>{changes++;markDirty();schedule()};
+src.oninput=()=>{changes++;markDirty();schedule();refreshCode();followCaret()};
 document.addEventListener('keydown',e=>{if(e.ctrlKey&&(e.key==='s'||e.key==='Enter')){e.preventDefault();$(e.key==='s'?'save':'build').onclick()}});
 window.addEventListener('beforeunload',e=>{if(src.value!==saved){e.preventDefault();e.returnValue=''}});
 run(async()=>{listing(await api('list'));await openFile('start','')});
