@@ -11,3 +11,5 @@ Scroll the PDF pane with the wheel or trackpad. Click Fit to cycle through 125%,
 One Linux executable contains the UI, browser, compiler and preview helper. It unpacks helpers in a private temporary directory under the user's cache and serves the UI over a random loopback port. Requires an executable cache filesystem, Wayland with linux-dmabuf v4, browser and compiler system libraries and Poppler GLib. No Rust toolchain, Python, Node or CDN required. NuTeX may fetch packages on first use. Only open trusted projects. Verify dependencies and browser distribution terms before redistributing a build.
 
 Run `make -C editor/desktop check` with curl, Python 3 (tests only) and a built compiler to test the launcher, file handling, glyph stream and error recovery without a display.
+
+Optional: run `node editor/desktop/check_lines.cjs` from the repository root to compare incremental line positions and caret tracking with full indexing over 10,000 mixed edits.

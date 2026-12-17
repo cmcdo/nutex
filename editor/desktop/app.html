@@ -201,6 +201,19 @@ function updateRow(i){
  painted.set(i,node);ink.appendChild(node);
 }
 let longest=0;
+// Backspacing through the widest line should not reindex the file.
+let excludedRow=-1,otherWidth=0;
+// Keep a single offset gap just after the edited line. Typing on that
+// line shifts the entire suffix without rewriting thousands of entries.
+let gapRow=0,gapSize=0;
+function lineStart(i){return starts[i]+(i>gapRow?gapSize:0)}
+function shiftSuffix(i,delta){
+ if(gapSize){
+  while(gapRow<i)starts[++gapRow]+=gapSize;
+  while(gapRow>i)starts[gapRow--]-=gapSize;
+ }
+ gapRow=i;gapSize+=delta;
+}
 function sizeCode(area){
  const width=Math.max(area.width,gutter+inset+Math.ceil(longest*9.1)+16)+'px';
  const height=Math.max(area.height,2*inset+rows.length*lineStep)+'px';
@@ -210,7 +223,7 @@ function sizeCode(area){
 function refreshCode(area=measurePane(),text=src.value){
  sourceText=text;
  rows=text.split('\n');starts.length=rows.length;
- longest=0;
+ longest=0;gapSize=0;excludedRow=-1;
  let offset=0;
  for(let i=0;i<rows.length;i++){
   starts[i]=offset;offset+=rows[i].length+1;longest=Math.max(longest,rows[i].length);
@@ -223,20 +236,27 @@ function refreshCode(area=measurePane(),text=src.value){
 function editCode(area){
  const text=src.value,i=activeLine;
  if(!painted.has(i))return refreshCode(area,text);
- const old=rows[i],start=starts[i],end=start+old.length,delta=text.length-sourceText.length;
+ const old=rows[i],start=lineStart(i),end=start+old.length,delta=text.length-sourceText.length;
  if(old.length+delta<0||!text.startsWith(sourceText.slice(0,start))||!text.endsWith(sourceText.slice(end)))return refreshCode(area,text);
  const line=text.slice(start,end+delta);
- if(line.includes('\n')||(old.length===longest&&delta<0))return refreshCode(area,text);
+ if(line.includes('\n'))return refreshCode(area,text);
  sourceText=text;rows[i]=line;
- if(delta)for(let j=i+1;j<starts.length;j++)starts[j]+=delta;
- if(line.length>longest){longest=line.length;sizeCode(area)}
+ if(delta)shiftSuffix(i,delta);
+ if(delta&&excludedRow!==i)excludedRow=-1;
+ if(old.length===longest&&delta<0){
+  if(excludedRow!==i){
+   excludedRow=i;otherWidth=0;
+   for(let j=0;j<rows.length;j++)if(j!==i)otherWidth=Math.max(otherWidth,rows[j].length);
+  }
+  longest=Math.max(line.length,otherWidth);sizeCode(area);
+ }else if(line.length>longest){longest=line.length;sizeCode(area)}
  updateRow(i);
 }
 function cursor(){
  const pos=src.selectionDirection==='backward'?src.selectionStart:src.selectionEnd;
  let lo=0,hi=starts.length;
- while(lo+1<hi){const mid=(lo+hi)>>1;if(starts[mid]<=pos)lo=mid;else hi=mid}
- return {row:lo,column:pos-starts[lo]};
+ while(lo+1<hi){const mid=(lo+hi)>>1;if(lineStart(mid)<=pos)lo=mid;else hi=mid}
+ return {row:lo,column:pos-lineStart(lo)};
 }
 // The transparent textarea still shapes every line when painted. During
 // typing on long files show just the insertion bar over the coloured text.
