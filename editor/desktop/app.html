@@ -133,10 +133,34 @@ main{height:calc(100vh - 51px)}footer{height:19px;padding:0 10px;font-size:11px;
 .bar,.project{height:29px}#code,#view{height:calc(100% - 29px)}
 #reload{width:47px;font-size:11px}.project{overflow:hidden}.project small{min-width:0;overflow:hidden}
 #settings,#detach{font-size:12px;padding:4px 7px}#settings svg{width:15px;height:15px}
-#options{display:none;position:absolute;right:10px;top:32px;width:235px;background:#272729;border:1px solid #484848;padding:12px;z-index:20}
-#options small{display:block;padding:5px 7px;color:#aaa;letter-spacing:1px}
-#options button{width:100%;text-align:left;justify-content:flex-start;padding:7px}
-#options button[aria-pressed=true]{background:#404044;color:white}
+#options{display:none;position:absolute;right:8px;top:36px;width:362px;max-width:96%;max-height:calc(100vh - 48px);overflow:auto;z-index:20;background:#262628;color:#e5e5e5;border:1px solid #49494c;border-radius:6px;box-shadow:0 8px 24px #0005}
+.optHead,.setting,.choices,.step{display:flex;align-items:center}
+.optHead{height:46px;padding:0 12px 0 18px;gap:8px}.optHead strong{font-size:15px;flex:1}
+#options button{font-size:12px;padding:4px 7px;color:inherit;border-radius:4px}
+#options #closePrefs{font-size:19px}#options #reset{opacity:.8}
+.group{padding:14px 18px;border-top:1px solid #ffffff20}
+.group small{font-size:10px;letter-spacing:1.2px;font-weight:bold;opacity:.75}
+.choices{gap:8px;margin:10px 0 9px}
+#options .choice{display:block;flex:1;min-width:0;padding:3px 3px 6px;border:1px solid #ffffff26;font-size:11px}
+.choice span{display:block;font:17px/32px monospace;margin-bottom:5px;border-radius:2px}
+#options .choice[aria-pressed=true]{border-color:#b0b9bb;background:#ffffff0d}
+.setting{height:35px;justify-content:space-between;font-size:13px}
+#options .switch,.step{background:#ffffff0b;border:1px solid #ffffff28;border-radius:4px}
+#options .switch{width:50px;height:24px}
+#options .switch[aria-pressed=true]{background:#344b42;color:#bde5cf;border-color:#4c695e}
+.step span{width:47px;text-align:center;font-size:12px}.step button{width:27px}
+.paper #options{color:#282829}.paper .group{border-color:#ccc}
+.paper #options .choice,.paper #options .switch,.paper .step{border-color:#c5c5c5}
+.paper #options .choice[aria-pressed=true]{border-color:#43464b;background:#ddd}
+.midnight,.midnight #file,.midnight #code{background:#171b28;color:#dce3fa}
+.midnight header,.midnight aside,.midnight .bar,.midnight .project,.midnight footer,.midnight #options{background:#22283a;border-color:#373e51}
+.midnight #ink{color:#d9e0f7}.midnight .command{color:#84b7f8}.midnight .keyword{color:#c4a7fa}.midnight .brace{color:#e9bd8d}
+.noNumbers .lineNo{display:none}
+/* Apply the reading palette only to page surfaces, never the PDF file. */
+#view.ivory{background:#403b34}#view.ivory .sheet{filter:sepia(32%) brightness(96%)}
+#view.slate{background:#171a1f}#view.slate .sheet{filter:invert(79%) hue-rotate(180deg) sepia(35%) hue-rotate(160deg)}
+#view.night{background:#111}#view.night .sheet{filter:invert(92%) hue-rotate(180deg)}
+#view.slate #pdfCaret,#view.night #pdfCaret{background:#f2dfb4}
 #splitter{width:5px;flex:none;cursor:col-resize;background:#333}
 #splitter:hover,#splitter:focus,.dragging #splitter{background:#999}
 .dragging{cursor:col-resize;user-select:none}.dragging main>*{pointer-events:none}
@@ -148,6 +172,15 @@ main{height:calc(100vh - 51px)}footer{height:19px;padding:0 10px;font-size:11px;
 .forest header,.forest .project,.forest .bar,.forest footer,.forest aside,.forest #options{background:#21302c;border-color:#354942}
 .forest #view,.forest #splitter{background:#30403b}.forest #ink{color:#d6dfd8}.forest .command,.forest .variable{color:#96d9b3}
 .forest .keyword,.forest .delimiter{color:#f3ab99}.forest .brace,.forest .number{color:#dbc380}
+#cmHost{height:100%;display:none;color:inherit}
+#cmHost .cm-editor{height:100%;outline:none}
+#cmHost .cm-scroller{font:inherit;font-family:monospace;line-height:inherit;overflow:auto}
+#cmHost .cm-content{padding:20px 0;caret-color:currentColor}
+#cmHost .cm-gutters,#cmHost .cm-panels{background:#29292b;color:#bababb;border:none}
+#cmHost .cm-lineNumbers .cm-gutterElement{min-width:43px;padding-right:10px}
+#cmHost .cm-cursor{border-color:currentColor}
+#cmHost .cm-selectionBackground{background:#526781}
+.paper #cmHost .cm-gutters,.paper #cmHost .cm-panels{background:#eee;color:#333}
 </style></head><body>
 <header>
 <div class="brand">NuTeX</div>
@@ -157,7 +190,22 @@ main{height:calc(100vh - 51px)}footer{height:19px;padding:0 10px;font-size:11px;
 <button id="save" title="Save · Ctrl+S"><span>Save</span></button><button id="build" title="Build PDF · Ctrl+Enter"><span>Build PDF</span></button>
 <button id="settings" title="Settings" aria-label="Settings" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M10 2h4l.7 3 2 .9 2.7-1.4 2 3.4-2.3 2v4.2l2.3 2-2 3.4-2.7-1.4-2 .9-.7 3h-4l-.7-3-2-.9-2.7 1.4-2-3.4 2.3-2V9.9l-2.3-2 2-3.4 2.7 1.4 2-.9z"/><circle cx="12" cy="12" r="3.5"/></svg></button>
 </header>
-<div id="options"><small>EDITING</small><button id="vim">Vim mode: off</button><small>COLOUR SCHEME</small><button id="scheme0">Graphite</button><button id="scheme1">Paper</button><button id="scheme2">Forest</button></div>
+<div id="options" role="dialog" aria-label="Settings">
+ <div class="optHead"><strong>Settings</strong><button id="reset">Reset defaults</button><button id="closePrefs" aria-label="Close settings">×</button></div>
+ <div class="group">
+  <small>EDITOR</small>
+  <div class="choices" id="editorThemes"></div>
+  <div class="setting">Text size<div class="step"><button id="smaller" aria-label="Smaller text">−</button><span id="fontLabel"></span><button id="larger" aria-label="Larger text">+</button></div></div>
+  <div class="setting">Line numbers<button class="switch" id="numbers"></button></div>
+  <div class="setting">Vim mode<button class="switch" id="vim"></button></div>
+ </div>
+ <div class="group">
+  <small>PDF PREVIEW</small>
+  <div class="choices" id="pdfThemes"></div>
+  <div class="setting">Follow source<button class="switch" id="follow"></button></div>
+  <div class="setting">Blink PDF caret<button class="switch" id="flashing"></button></div>
+ </div>
+</div>
 <main id="work"><aside id="explorer" aria-label="Project explorer">
 <div class="project"><small>EXPLORER</small><button id="add" title="New file" aria-label="New file">+</button><button id="reload" title="Refresh files" aria-label="Refresh files">Refresh</button><button id="fold" title="Collapse folders" aria-label="Collapse folders">−</button></div>
 <div id="files"></div>
@@ -165,7 +213,7 @@ main{height:calc(100vh - 51px)}footer{height:19px;padding:0 10px;font-size:11px;
 </aside>
 <section id="editor">
 <div class="bar"><span id="file">Source</span><span id="dirty"></span><button id="main">Set main</button></div>
-<div id="code">
+<div id="code"><div id="cmHost"></div>
 <div id="welcome"><button id="create">New file</button></div>
 <div id="canvas"><textarea wrap="off" id="source" spellcheck="false" disabled></textarea><div id="ink" aria-hidden="true"></div><div id="blink" aria-hidden="true"></div></div></div>
 </section>
@@ -185,7 +233,7 @@ const pane=$('code'), ink=$('ink');
 // with overflow:hidden. Leave all in-range scrolling to the native pane.
 document.body.addEventListener('wheel',e=>{
  if(!e.cancelable||e.defaultPrevented)return;
- const area=e.target.closest('#files,#code,#view');
+ const area=e.target.closest('#files,#code,#view,#options,.cm-scroller');
  if(!e.ctrlKey&&area){
   if(e.deltaY<0&&area.scrollTop>0)return;
   if(e.deltaY>0&&area.scrollTop+area.clientHeight<area.scrollHeight)return;
@@ -438,7 +486,7 @@ function indent(outdent){
  src.oninput({isComposing:false});
 }
 src.addEventListener('keydown',e=>{
- if(vimKey(e)){e.preventDefault();return}
+ if(/^(Arrow|Home|End|Page)/.test(e.key))trackMovement();
  if(e.key==='Tab'&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.isComposing){
   e.preventDefault();indent(e.shiftKey);return;
  }
@@ -449,13 +497,19 @@ pane.addEventListener('wheel',e=>{
  if(!e.ctrlKey||!e.deltaY||!e.cancelable)return;
  e.preventDefault();
  const next=Math.max(10,Math.min(32,fontSize+(e.deltaY<0?1:-1)));
+ setFontSize(next,e);
+ clearTimeout(saveTimer);saveTimer=setTimeout(saveOptions,250);
+},{passive:false});
+function setFontSize(next,e){
+ next=Math.max(10,Math.min(32,next));
+ $('fontLabel').textContent=next+' px';
  if(next===fontSize)return;
  nativeCaret();
  const area=measurePane(),rect=pane.getBoundingClientRect();
- const x=e.clientX-rect.left-gutter,y=e.clientY-rect.top-inset;
+ const x=e?e.clientX-rect.left-gutter:0,y=e?e.clientY-rect.top-inset:0;
  const row=(area.top+y)/lineStep,col=(area.left+x)/advance;
  fontSize=next;lineStep=Math.round(next*1.6);advance=next*.602;
- for(const layer of [src,ink]){
+ for(const layer of [src,ink,$('cmHost')]){
   layer.style.fontSize=next+'px';layer.style.lineHeight=lineStep+'px';
  }
  blink.style.height=(lineStep-6)+'px';
@@ -464,92 +518,109 @@ pane.addEventListener('wheel',e=>{
  pane.scrollLeft=Math.max(0,col*advance-x);
  for(const node of painted.values())node.remove();
  painted.clear();highlight(true);
-},{passive:false});
+ if(cm)cm.resize();
+}
 pane.addEventListener('scroll',()=>highlight());
 window.addEventListener('resize',()=>refreshCode());
 src.addEventListener('keyup',e=>{if(/^(Arrow|Home|End|Page)/.test(e.key))followCaret()});
 src.addEventListener('click',()=>updatePosition());
 src.addEventListener('mouseup',()=>updatePosition());
-// Optional modal bindings on the existing textarea. No external editor.
-let normal=false,prefixKey='',register='';
-function setMode(value){
- normal=value;prefixKey='';
- $('mode').textContent=vim?(normal?'NORMAL':'INSERT'):'';
+// The build inserts the bundled extension in this function. Don't initialize
+// CodeMirror (or register its key handlers) in the default native mode.
+function loadVimModule(){
+ return vimModule;
+}
+let vimLibrary=null,cm=null;
+function focusEditor(){if(cm)cm.focus();else src.focus()}
+function syncCM(text,anchor,head){
+ if(text!==null)src.value=text;
+ src.setSelectionRange(Math.min(anchor,head),Math.max(anchor,head),head<anchor?'backward':'forward');
+ if(text!==null)src.oninput({isComposing:false});
+ else{updatePosition();trackMovement()}
 }
 function setVim(value){
- vim=value;setMode(vim);
- $('vim').textContent=vim?'Vim mode: on':'Vim mode: off';
- $('vim').setAttribute('aria-pressed',String(vim));
-}
-function vimKey(e){
- if(!vim||e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return false;
- const key=e.key;
- if(key==='Escape'){setMode(true);return true}
- if(!normal||key==='Tab'||key.startsWith('Arrow')||key==='Home'||key==='End')return false;
- if(key==='Shift')return true;
- const {row,column}=cursor(),a=lineStart(row),end=a+rows[row].length;
- const pos=a+column,text=sourceText,prev=prefixKey;prefixKey='';
- function move(p){
-  nativeCaret();src.setSelectionRange(p,p);followCaret();highlight();queryCaret();
- }
- function edit(start,stop,value,p){
-  src.setRangeText(value,start,stop,'end');src.setSelectionRange(p,p);src.oninput({isComposing:false});
- }
- const step=p=>p<text.length&&text.codePointAt(p)>65535?2:1;
- switch(key){
- case 'h':move(Math.max(a,pos-(pos>1&&step(pos-2)===2?2:1)));break;
- case 'l':move(Math.min(end,pos+step(pos)));break;
- case 'j':case 'k':{
-  const r=Math.min(rows.length-1,Math.max(0,row+(key==='j'?1:-1)));
-  let p=lineStart(r)+Math.min(column,rows[r].length);
-  if(p>0&&step(p-1)===2)p--;
-  move(p);break;
- }
- case '0':move(a);break;
- case '$':move(end);break;
- case 'g':if(prev==='g')move(0);else prefixKey='g';break;
- case 'G':move(lineStart(rows.length-1));break;
- case 'w':move(pos+(/^(?:\S+\s*|\s+)/.exec(text.slice(pos))||[''])[0].length);break;
- case 'b':move(pos-(/\S*\s*$/.exec(text.slice(0,pos))||[''])[0].length);break;
- case 'i':case 'a':case 'I':case 'A':
-  setMode(false);move(key==='I'?a:key==='A'?end:key==='a'?Math.min(end,pos+step(pos)):pos);break;
- case 'o':case 'O':{
-  const at=key==='o'?end:a;setMode(false);edit(at,at,'\n',at+(key==='o'?1:0));break;
- }
- case 'x':if(pos<end)edit(pos,pos+step(pos),'',pos);break;
- case 'd':case 'y':
-  if(prev!==key){prefixKey=key;break}
-  register=rows[row];
-  if(key==='d'){
-   const start=end===text.length&&row?a-1:a;
-   edit(start,Math.min(text.length,end+1),'',start);
-  }
-  break;
- case 'p':edit(end,end,'\n'+register,end+1);break;
- }
- return true;
+ if(cm){cm.destroy();cm=null}
+ vim=value;
+ const host=$('cmHost');
+ $('canvas').style.display=vim&&current?'none':'';
+ host.style.display=vim&&current?'block':'none';
+ if(vim&&current){
+  nativeCaret();
+  if(!vimLibrary)vimLibrary=loadVimModule();
+  const a=src.selectionStart,b=src.selectionEnd,back=src.selectionDirection==='backward';
+  host.style.fontSize=fontSize+'px';host.style.lineHeight=lineStep+'px';
+  cm=vimLibrary.create(host,src.value,back?b:a,back?a:b,numbers,syncCM);
+  pane.scrollTop=0;pane.scrollLeft=0;
+ }else if(current){refreshCode();followCaret()}
+ toggleLabel('vim',vim);
 }
 const viewer=location.search==='?viewer';
 const editor=$('editor'),previewPane=$('previewPane'),splitter=$('splitter');
 let split=51,theme=0,vim=false,detached=false,dragging=false;
+let pdfTheme=0,numbers=true,followSource=true,flashing=true,saveTimer=0;
+const palettes=['','ivory','slate','night'];
+function choices(parent,prefix,items,apply){
+ items.forEach(([name,paper,ink],i)=>{
+  const button=document.createElement('button'),swatch=document.createElement('span');
+  button.id=prefix+i;button.className='choice';
+  swatch.style.background=paper;swatch.style.color=ink;swatch.textContent='Aa';
+  button.appendChild(swatch);button.appendChild(document.createTextNode(name));
+  button.onclick=()=>{apply(i);saveOptions()};$(parent).appendChild(button);
+ });
+}
+choices('editorThemes','scheme',[
+ ['Graphite','#1e1e1e','#d4d4d4'],['Paper','#fffefa','#253242'],
+ ['Forest','#192421','#96d9b3'],['Midnight','#171b28','#c4a7fa']
+],themeTo);
+choices('pdfThemes','pdfScheme',[
+ ['Original','#fff','#121212'],['Ivory','#f5ebd6','#3e3124'],
+ ['Slate','#323e4a','#d5dce4'],['Night','#161616','#e7e7e7']
+],pdfTo);
 function themeTo(n){
  theme=n;
- document.body.classList.toggle('paper',n===1);
- document.body.classList.toggle('forest',n===2);
- for(let i=0;i<3;i++)$('scheme'+i).setAttribute('aria-pressed',String(i===theme));
+ for(const [i,name] of ['','paper','forest','midnight'].entries()){
+  if(i)document.body.classList.toggle(name,n===i);
+  $('scheme'+i).setAttribute('aria-pressed',String(i===n));
+ }
 }
-function saveOptions(){run(()=>api('settings',theme+' '+Number(vim)+' '+split))}
+function pdfTo(n){
+ pdfTheme=n;view.className=palettes[n];
+ for(let i=0;i<palettes.length;i++)$('pdfScheme'+i).setAttribute('aria-pressed',String(i===n));
+}
+function toggleLabel(id,on){
+ $(id).textContent=on?'On':'Off';$(id).setAttribute('aria-pressed',String(on));
+}
+function updateToggles(){
+ document.body.classList.toggle('noNumbers',!numbers);
+ toggleLabel('numbers',numbers);toggleLabel('follow',followSource);toggleLabel('flashing',flashing);
+}
+function saveOptions(){
+ clearTimeout(saveTimer);
+ const prefs=[theme,+vim,split,pdfTheme,fontSize,+numbers,+followSource,+flashing].join(' ');
+ run(()=>api('settings',prefs));
+}
+function applyOptions([n=0,v=0,w=51,pdf=0,size=15,lines=1,follow=1,blink=1]){
+ themeTo(n);split=w;pdfTo(pdf);setFontSize(size);
+ numbers=!!lines;followSource=!!follow;flashing=!!blink;setVim(!!v);updateToggles();
+ markPDF(caretPoint);arrange();
+}
 function showOptions(on){
  $('options').style.display=on?'block':'none';
  $('settings').setAttribute('aria-expanded',String(on));
 }
 $('settings').onclick=()=>showOptions($('options').style.display!=='block');
+$('closePrefs').onclick=()=>showOptions(false);
 document.addEventListener('mousedown',e=>{
- if(!$('options').contains(e.target)&&!$('settings').contains(e.target))showOptions(false);
+ if($('options').style.display==='block'&&!$('options').contains(e.target)&&!$('settings').contains(e.target))showOptions(false);
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape')showOptions(false)});
-for(let i=0;i<3;i++)$('scheme'+i).onclick=()=>{themeTo(i);saveOptions()};
-$('vim').onclick=()=>{setVim(!vim);saveOptions();showOptions(false);src.focus()};
+$('reset').onclick=()=>{applyOptions([]);saveOptions()};
+$('numbers').onclick=()=>{numbers=!numbers;if(cm)cm.numbers(numbers);updateToggles();saveOptions()};
+$('follow').onclick=()=>{followSource=!followSource;updateToggles();saveOptions()};
+$('flashing').onclick=()=>{flashing=!flashing;updateToggles();markPDF(caretPoint);saveOptions()};
+$('vim').onclick=()=>{setVim(!vim);saveOptions()};
+$('larger').onclick=()=>{setFontSize(fontSize+1);saveOptions()};
+$('smaller').onclick=()=>{setFontSize(fontSize-1);saveOptions()};
 function arrange(){
  if(viewer)return;
  const w=$('work').clientWidth;
@@ -558,7 +629,7 @@ function arrange(){
  editor.style.width=Math.max(1,left)+'px';
  previewPane.style.width=Math.max(1,available-left-5)+'px';
  splitter.setAttribute('aria-valuenow',String(split));
- if(current){sizeCode(measurePane());highlight(true)}
+ if(cm)cm.resize();else if(current){sizeCode(measurePane());highlight(true)}
  if(!detached)layoutPages();
 }
 function resizeSplit(n){
@@ -663,7 +734,7 @@ function drawTree(){
    file.appendChild(label(name));
    if(full===main)file.appendChild(label('MAIN','badge'));
    file.onclick=()=>run(async()=>{
-    if(current===full){src.focus();return}
+    if(current===full){focusEditor();return}
     if(src.value!==saved)throw Error('Save your edits before changing files.');
     await visit(parts);await openFile('open',name);
    });
@@ -697,7 +768,7 @@ $('new').onkeydown=e=>{
  run(async()=>{
   await visit(parts);await openFile('new',name);closeNew();
   expanded.add(project);for(let i=1;i<=parts.length;i++)expanded.add(absolute(parts.slice(0,i)));
-  listing(await api('list'));drawTree();src.focus();
+  listing(await api('list'));drawTree();focusEditor();
  });
 };
 function setMain(value){listing(value);drawTree()}
@@ -706,8 +777,9 @@ async function openFile(op,name){
  lookupId++;markPDF(null);clearScheduled();editView=null;src.disabled=true;try{const file=await api(op,name);if(!file)return;
  const old=fileButtons.get(current);if(old)old.classList.remove('selected');
  const split=file.indexOf('\n');current=file.slice(0,split);$('file').textContent=current.split('/').pop();
- setMode(vim);src.value=file.slice(split+1);src.setSelectionRange(0,0);saved=src.value;pane.scrollTop=0;pane.scrollLeft=0;refreshCode();$('dirty').textContent='';$('welcome').style.display='none';updateTitle();updatePosition();
+ src.value=file.slice(split+1);src.setSelectionRange(0,0);saved=src.value;pane.scrollTop=0;pane.scrollLeft=0;refreshCode();$('dirty').textContent='';$('welcome').style.display='none';updateTitle();updatePosition();
  $('file').title=current;$('language').textContent=current.endsWith('.bib')?'BibTeX':current.endsWith('.md')?'Markdown':current.endsWith('.txt')?'Text':'LaTeX';
+ if(vim)setVim(true);
  statusText('Opened '+$('file').textContent);
  const active=fileButtons.get(current);if(active)active.classList.add('selected');
  }finally{src.disabled=!current}
@@ -811,7 +883,7 @@ function markPDF(point){
  if(detached||!point||!paperWidths[point.page-1]){pdfCaret.remove();return}
  const scale=width/paperWidths[point.page-1],h=Math.max(7,Math.round(point.size*scale));
  pdfCaret.style.opacity='1';
- if(!point.underline)blinkTimer=setTimeout(blinkPDF,530);
+ if(flashing&&!point.underline)blinkTimer=setTimeout(blinkPDF,530);
  pdfCaret.style.width=(point.underline?Math.max(2,Math.round(point.underline*scale)):1)+'px';
  pdfCaret.style.left=Math.round(point.x*scale)+'px';
  pdfCaret.style.top=Math.round(offsets[point.page-1]+point.y*scale+(point.underline?2:-h*.8))+'px';
@@ -828,7 +900,18 @@ function insertionPoint(point){
  if(tail&&tail.index>0)point.x+=point.size*tail[0].length/3;
  return point;
 }
-function queryCaret(follow=true){
+// Repeated keydowns move the native selection after the handler returns.
+// Sample once per frame, not only on keyup or after a debounce interval.
+let movementFrame=0;
+function trackMovement(){
+ if(movementFrame)return;
+ movementFrame=requestAnimationFrame(()=>{
+  movementFrame=0;
+  if(!cm)followCaret();
+  queryCaret(true,0);
+ });
+}
+function queryCaret(follow=true,delay=35){
  clearTimeout(lookupTimer);
  const id=++lookupId;
  if(!ratios.length)return;
@@ -841,9 +924,9 @@ function queryCaret(follow=true){
   const [page,x,y,size,span]=reply.split(' ').map(Number);
   const point=insertionPoint({page,x:x/100,y:y/100,size:size/100,underline:span/100});
   if(follow&&unchangedView(at))reveal(point);else markPDF(point);
- }),35);
+ }),delay);
 }
-src.addEventListener('click',queryCaret);
+src.addEventListener('click',()=>queryCaret());
 src.addEventListener('keyup',e=>{if(/^(Arrow|Home|End|Page)/.test(e.key))queryCaret()});
 // Reverse sync reports UTF-8 byte offsets. Textarea selections count UTF-16.
 function sourceColumn(line,bytes){
@@ -883,6 +966,7 @@ function jumpToSource(click){
   const [line,bytes]=position.split(' ').map(Number),row=line-1;
   if(row>=rows.length)throw Error('Source changed; rebuild the PDF');
   const pos=lineStart(row)+sourceColumn(rows[row],bytes);
+  if(cm){cm.jump(pos);queryCaret(false);return}
   nativeCaret();src.focus();src.setSelectionRange(pos,pos);
   followCaret();highlight();queryCaret(false);
  });
@@ -891,7 +975,7 @@ function jumpToSource(click){
 // and zoom stable when the user can already see it.
 function reveal(point){
  markPDF(point);
- if(detached)return;
+ if(detached||!followSource)return;
  const {page,x,y}=point,i=page-1;
  if(!paperWidths[i])return;
  const scale=width/paperWidths[i],top=offsets[i]+y*scale,left=x*scale;
@@ -1217,7 +1301,8 @@ src.oninput=e=>{
  if(pending&&!pending.cancel&&socket.readyState===1){pending.cancel=true;socket.send('!')}
  schedule();
  const area=measurePane();
- editCode(area);markDirty();followCaret(!e.isComposing,area);
+ editCode(area);markDirty();
+ if(cm)updatePosition();else followCaret(!e.isComposing,area);
 };
 document.addEventListener('keydown',e=>{if(!viewer&&e.ctrlKey&&(e.key==='s'||e.key==='Enter')){e.preventDefault();$(e.key==='s'?'save':'build').onclick()}});
 window.addEventListener('beforeunload',e=>{if(src.value!==saved){e.preventDefault();e.returnValue=''}});
@@ -1234,7 +1319,7 @@ function dockEditor(){
 async function publish(){
  if(!detached)return;
  try{
-  const state=JSON.stringify([ratios.length?revision+pdfGeneration:0,theme,caretPoint]);
+  const state=JSON.stringify([ratios.length?revision+pdfGeneration:0,theme,caretPoint,pdfTheme,followSource,flashing]);
   const request=await api('publish',state);
   if(!detached)return;
   if(request==='closed'){dockEditor();return}
@@ -1255,8 +1340,8 @@ async function watchPreview(){
   try{
    const state=await api('preview',previous);
    if(state){
-    const [serial,scheme,point]=JSON.parse(state);
-    themeTo(scheme);
+    const [serial,scheme,point,palette,follow,flash]=JSON.parse(state);
+    themeTo(scheme);pdfTo(palette);followSource=follow;flashing=flash;
     if(!serial){
      sheets.textContent='';shown.clear();ratios=[];offsets=[];sheets.style.height='0px';
     }else if(serial!==viewSerial){
@@ -1274,8 +1359,7 @@ if(viewer){
  document.title='NuTeX PDF';document.body.classList.add('viewer');watchPreview();
 }else run(async()=>{
  const prefs=await api('settings');
- if(prefs){const [n,v,w]=prefs.split(' ').map(Number);themeTo(n);setVim(!!v);split=w}
- else{themeTo(0);setVim(false)}
- arrange();listing(await api('list'));drawTree();await openFile('start','');
+ applyOptions(prefs?prefs.split(' ').map(Number):[]);
+ listing(await api('list'));drawTree();await openFile('start','');
 });
 </script></body></html>

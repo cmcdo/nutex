@@ -29,6 +29,10 @@ curl --noproxy '*' -fsS "$url" | grep 'class FontCache' > /dev/null
 post settings '2 1 61' | grep -qx '2 1 61'
 post settings '' | grep -qx '2 1 61'
 reject settings '4 0 91'
+post settings '3 1 64 2 18 0 1 0' | grep -qx '3 1 64 2 18 0 1 0'
+reject settings '3 1 64 9 18 0 1 0'
+reject settings '3 1 64 2 99 0 1 0'
+post settings '' | grep -qx '3 1 64 2 18 0 1 0'
 reject dir ..
 post dir chapters | grep -q 'fintro.tex'
 reject open link.tex

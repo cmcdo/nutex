@@ -739,13 +739,23 @@ static const char *preferences(const char *data, GString *out) {
     g_autofree char *path = g_build_filename(dir, "settings", NULL);
     g_autofree char *saved_settings = *data ? NULL : text_file(path);
     const char *value = *data ? data : saved_settings;
-    unsigned theme, vim, split;
+    unsigned theme, vim, split, palette, size, lines, follow, blink;
     char extra;
-    if (!value || sscanf(value, "%1u %1u %2u %c", &theme, &vim, &split, &extra) != 3 ||
-        theme > 2 || vim > 1 || split < 20 || split > 80) {
+    if (!value) {
+        return NULL;
+    }
+    // Accept the original three-field settings as well as the extended form.
+    if (sscanf(value, "%1u %1u %2u %c", &theme, &vim, &split, &extra) == 3 &&
+        theme <= 3 && vim <= 1 && split >= 20 && split <= 80) {
+        g_string_printf(out, "%u %u %u", theme, vim, split);
+    } else if (sscanf(value, "%1u %1u %2u %1u %2u %1u %1u %1u %c", &theme, &vim, &split, &palette,
+                      &size, &lines, &follow, &blink, &extra) == 8 && theme <= 3 && vim <= 1 &&
+               split >= 20 && split <= 80 && palette <= 3 && size >= 10 && size <= 32 &&
+               lines <= 1 && follow <= 1 && blink <= 1) {
+        g_string_printf(out, "%u %u %u %u %u %u %u %u", theme, vim, split, palette, size, lines, follow, blink);
+    } else {
         return *data ? "Invalid settings" : NULL;
     }
-    g_string_printf(out, "%u %u %u", theme, vim, split);
     if (*data && (g_mkdir_with_parents(dir, 0700) ||
                   !g_file_set_contents_full(path, out->str, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL))) {
         return "Cannot save settings";
