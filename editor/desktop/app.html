@@ -169,37 +169,68 @@ function colourLine(line){
 }
 // Keep the textarea intact for native selection, input methods and undo.
 // Only recolour changed lines; scroll the existing layer between row boundaries.
-function highlight(changed=false){
- const top=Math.max(0,Math.floor((pane.scrollTop-inset)/lineStep));
- const bottom=Math.min(rows.length,top+Math.ceil(pane.clientHeight/lineStep)+3);
+// Read the layout before writing to the overlay, not between DOM changes.
+function measurePane(){
+ return {top:pane.scrollTop,left:pane.scrollLeft,width:pane.clientWidth,height:pane.clientHeight};
+}
+function highlight(changed=false,area=measurePane()){
+ const top=Math.max(0,Math.floor((area.top-inset)/lineStep));
+ const bottom=Math.min(rows.length,top+Math.ceil(area.height/lineStep)+3);
  if(!changed&&firstRow<=top&&bottom<=lastRow)return;
  firstRow=Math.max(0,top-8);lastRow=Math.min(rows.length,bottom+8);
  for(const [i,node] of painted){
   if(i<firstRow||i>=lastRow){node.remove();painted.delete(i)}
  }
  for(let i=firstRow;i<lastRow;i++){
-  const old=painted.get(i);
-  if(old&&old.sourceLine===rows[i])continue;
-  const node=colourLine(rows[i]);node.sourceLine=rows[i];
-  node.number=label(String(i+1),i===activeLine?'lineNo here':'lineNo');
-  node.appendChild(node.number);
-  node.style.top=i*lineStep+'px';
-  if(old)old.remove();
-  painted.set(i,node);ink.appendChild(node);
+  updateRow(i);
  }
 }
-function refreshCode(){
- sourceText=src.value;
- rows=sourceText.split('\n');starts.length=rows.length;
- let longest=0,offset=0;
+function updateRow(i){
+ const old=painted.get(i),line=rows[i];
+ if(old&&old.sourceLine===line)return;
+ // Ordinary typing usually changes just a single text node.
+ if(old&&old.plain&&line&&!/[\\%{}\[\]$&^_#]/.test(line)){
+  old.firstChild.data=line;old.sourceLine=line;return;
+ }
+ const node=colourLine(line);node.sourceLine=line;
+ node.plain=node.firstChild&&node.firstChild.nodeType===3&&node.firstChild===node.lastChild;
+ node.number=label(String(i+1),i===activeLine?'lineNo here':'lineNo');
+ node.appendChild(node.number);
+ node.style.top=i*lineStep+'px';
+ if(old)old.remove();
+ painted.set(i,node);ink.appendChild(node);
+}
+let longest=0;
+function sizeCode(area){
+ const width=Math.max(area.width,gutter+inset+Math.ceil(longest*9.1)+16)+'px';
+ const height=Math.max(area.height,2*inset+rows.length*lineStep)+'px';
+ if(src.style.width!==width)src.style.width=width;
+ if(src.style.height!==height)src.style.height=height;
+}
+function refreshCode(area=measurePane(),text=src.value){
+ sourceText=text;
+ rows=text.split('\n');starts.length=rows.length;
+ longest=0;
+ let offset=0;
  for(let i=0;i<rows.length;i++){
   starts[i]=offset;offset+=rows[i].length+1;longest=Math.max(longest,rows[i].length);
  }
- const width=Math.max(pane.clientWidth,gutter+inset+Math.ceil(longest*9.1)+16)+'px';
- const height=Math.max(pane.clientHeight,2*inset+rows.length*lineStep)+'px';
- if(src.style.width!==width)src.style.width=width;
- if(src.style.height!==height)src.style.height=height;
- highlight(true);
+ sizeCode(area);highlight(true,area);
+}
+// Only take the short path when both sides of the active row still match.
+// Paste, undo, composition and replacements spanning lines can all fall back
+// to indexing the authoritative textarea value.
+function editCode(area){
+ const text=src.value,i=activeLine;
+ if(!painted.has(i))return refreshCode(area,text);
+ const old=rows[i],start=starts[i],end=start+old.length,delta=text.length-sourceText.length;
+ if(old.length+delta<0||!text.startsWith(sourceText.slice(0,start))||!text.endsWith(sourceText.slice(end)))return refreshCode(area,text);
+ const line=text.slice(start,end+delta);
+ if(line.includes('\n')||(old.length===longest&&delta<0))return refreshCode(area,text);
+ sourceText=text;rows[i]=line;
+ if(delta)for(let j=i+1;j<starts.length;j++)starts[j]+=delta;
+ if(line.length>longest){longest=line.length;sizeCode(area)}
+ updateRow(i);
 }
 function cursor(){
  const pos=src.selectionDirection==='backward'?src.selectionStart:src.selectionEnd;
@@ -228,11 +259,11 @@ function updatePosition(position){
  const text='Ln '+(row+1)+'   Col '+(column+1);
  if($('place').textContent!==text)$('place').textContent=text;
 }
-function followCaret(typing=false){
+function followCaret(typing=false,area=measurePane()){
  const {row,column}=cursor();
  const top=inset+row*lineStep;
- if(top<pane.scrollTop)pane.scrollTop=Math.max(0,top-inset);
- else if(top+lineStep>pane.scrollTop+pane.clientHeight)pane.scrollTop=top+lineStep+inset-pane.clientHeight;
+ if(top<area.top)pane.scrollTop=Math.max(0,top-inset);
+ else if(top+lineStep>area.top+area.height)pane.scrollTop=top+lineStep+inset-area.height;
  const x=gutter+column*9.03;
  if(typing&&rows.length>300&&src.selectionStart===src.selectionEnd&&/^[ -~]*$/.test(rows[row].slice(0,column))){
   clearTimeout(caretTimer);
@@ -240,8 +271,8 @@ function followCaret(typing=false){
   if(!caretTimer){blink.style.display='block';src.style.opacity='0'}
   caretTimer=setTimeout(nativeCaret,400);
  }else nativeCaret();
- if(x<pane.scrollLeft)pane.scrollLeft=Math.max(0,x-gutter);
- else if(x+4>pane.scrollLeft+pane.clientWidth)pane.scrollLeft=x+inset-pane.clientWidth;
+ if(x<area.left)pane.scrollLeft=Math.max(0,x-gutter);
+ else if(x+4>area.left+area.width)pane.scrollLeft=x+inset-area.width;
  updatePosition({row,column});
 }
 for(const event of ['blur','mousedown','pointerdown','compositionstart'])src.addEventListener(event,nativeCaret);
@@ -249,7 +280,7 @@ src.addEventListener('keydown',e=>{
  if(e.ctrlKey||e.altKey||e.metaKey||(e.key.length!==1&&e.key!=='Backspace'&&e.key!=='Delete'))nativeCaret();
 });
 pane.addEventListener('scroll',()=>highlight());
-window.addEventListener('resize',refreshCode);
+window.addEventListener('resize',()=>refreshCode());
 src.addEventListener('keyup',e=>{if(/^(Arrow|Home|End|Page)/.test(e.key))followCaret()});
 src.addEventListener('click',()=>updatePosition());
 src.addEventListener('mouseup',()=>updatePosition());
@@ -508,7 +539,7 @@ function receiveNudge(bytes){
   // every cancelled keystroke.
   const stale=job.seq!==changes;
   if(kind==='R'||job.missed){for(const i of shown.keys())uncertain.add(i)}
-  else if(kind==='E'||stale){for(const i of job.painted)uncertain.add(i)}
+  else if(kind==='E'){for(const i of job.painted)uncertain.add(i)}
   else for(const i of job.painted)uncertain.delete(i);
   if(!stale){
    for(const i of uncertain){
@@ -526,7 +557,12 @@ function receiveNudge(bytes){
  if(epoch!==generation){fonts.clear();epoch=generation;glyphPages.clear()}
  try{
   if(kind==='F'){fonts.add(n,bytes.slice(9));return}
-  if(job.seq!==changes){if(kind!=='S')uncertain.add(n-1);return}
+  if(job.seq!==changes){
+   // If a later pass was skipped, an earlier pass of this page is not
+   // evidence that we have the committed pixels.
+   if(kind!=='S'){job.painted.delete(n-1);uncertain.add(n-1)}
+   return;
+  }
   if(kind==='S'){
    if(!unchangedView(job.at)){job.missed=true;return}
    job.point={page:n,x:data.getUint32(9,true)/100,y:data.getUint32(13,true)/100};
@@ -602,11 +638,11 @@ function paintGlyphs(box,page,pixels){
   }
   const drawn=drawPage(canvas,page,fonts,pxPerSp,canvas===box.canvas?box.previous:null);
   if(drawn.error)throw Error(drawn.error);
-  if(canvas!==box.canvas){box.textContent='';box.appendChild(canvas);box.canvas=canvas}
+  if(canvas!==box.firstChild){box.textContent='';box.appendChild(canvas);box.canvas=canvas}
   box.raster=null;box.serial=0;box.previous={page,pxPerSp};box.epoch=epoch;
   box.title='NuTeX glyph preview';
   return true;
- }catch(e){console.warn('Glyph fallback:',e.message);return false}
+ }catch(e){box.canvas=null;box.previous=null;console.warn('Glyph fallback:',e.message);return false}
 }
 function drawPages(){
  if(!ratios.length)return;
@@ -634,7 +670,11 @@ function drawPages(){
   box.pixels=pixels;
   box.version=revision;
   if(paintGlyphs(box,glyphPages.get(i+1),pixels))continue;
-  box.raster=null;box.serial=0;box.canvas=null;box.previous=null;box.title='PDF preview';
+  // A PNG fallback replaces what is visible, not the last good glyph
+  // canvas. The next glyph page can diff against those exact pixels even
+  // after a cancel. Never keep a second canvas for a different scale.
+  if(box.canvas&&box.canvas.width!==pixels){box.canvas=null;box.previous=null}
+  box.raster=null;box.serial=0;box.title='PDF preview';
   const img=document.createElement('img'), version=revision;
   img.alt='Page '+(i+1);
   img.onload=()=>{if(box.ticket===ticket&&box.version===version&&box.pixels===pixels&&shown.get(i)===box){box.textContent='';box.appendChild(img)}};
@@ -679,10 +719,11 @@ function schedule(){
  if(!live||!main||!current)return;
  editView=viewport();clearTimeout(sizeTimer);
  // An isolated edit goes out at once. Wait briefly for another repeat in
- // a burst, but still send the newest buffer every 64 ms while typing.
+ // a burst, but still send the newest buffer every 48 ms while typing.
  const now=performance.now(),file=current;
- if(timer&&now-lastRequest>=64)return;
- const delay=now-lastInput<30?Math.max(1,Math.min(21,64-(now-lastRequest))):1;
+ if(timer&&now-lastRequest>=48)return;
+ const gap=now-lastInput;
+ const delay=gap<30?Math.max(1,Math.min(gap+3,21,48-(now-lastRequest))):1;
  lastInput=now;
  clearScheduled();
  const ticket=setTimeout(()=>run(async()=>{
@@ -722,7 +763,9 @@ function markDirty(){const value=sourceText===saved?'':'● Unsaved';if($('dirty
 src.oninput=e=>{
  changes++;
  if(pending&&!pending.cancel&&socket.readyState===1){pending.cancel=true;socket.send('!')}
- schedule();refreshCode();markDirty();followCaret(!e.isComposing);
+ schedule();
+ const area=measurePane();
+ editCode(area);markDirty();followCaret(!e.isComposing,area);
 };
 document.addEventListener('keydown',e=>{if(e.ctrlKey&&(e.key==='s'||e.key==='Enter')){e.preventDefault();$(e.key==='s'?'save':'build').onclick()}});
 window.addEventListener('beforeunload',e=>{if(src.value!==saved){e.preventDefault();e.returnValue=''}});
