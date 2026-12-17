@@ -2,6 +2,7 @@
 #include <math.h>
 #include <png.h>
 #include <poppler.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -95,8 +96,9 @@ static int render(const char *path, const char *page_number, int width, guint32 
     if (!doc) {
         return 1;
     }
-    /* The viewer needs the aspect ratios, not a bitmap of every page. */
-    if (strcmp(page_number, "sizes") == 0) {
+    /* For forward sync the editor also needs the page width in PDF points. */
+    bool metrics = strcmp(page_number, "metrics") == 0;
+    if (metrics || strcmp(page_number, "sizes") == 0) {
         int count = poppler_document_get_n_pages(doc);
         for (int i = 0; i < count; ++i) {
             PopplerPage *page = poppler_document_get_page(doc, i);
@@ -109,7 +111,11 @@ static int render(const char *path, const char *page_number, int width, guint32 
             if (!isfinite(w) || !isfinite(h) || w < 1 || h < 1) {
                 return 1;
             }
-            printf("%.8g\n", h / w);
+            if (metrics) {
+                printf("%.8g %.8g\n", h / w, w);
+            } else {
+                printf("%.8g\n", h / w);
+            }
         }
         g_object_unref(doc);
         return count <= 0 || fflush(stdout) != 0;

@@ -92,3 +92,24 @@ assert 0 < begin < end < len(original)
 raster('Third.')
 _, _, _, complete = raster('Second.')
 assert original[:begin] + patch + original[end:] == complete
+
+# The PDF pane is still at page 1. The edited chapter line is on page 50.
+# Both its page and the following changed page must arrive before commit.
+lead = ''.join(f'Page {i}.\\newpage\n' for i in range(1, 50))
+send(header + lead + 'Initial.\\newpage\nLast.')
+_, status = finish()
+assert status.startswith(b'K'), status
+send('1 1 420 0 50 3\n' + lead + 'Edited.\\newpage\nFollowing.')
+frames, status = finish()
+assert status.startswith(b'K'), status
+updates = [(f[:1], struct.unpack_from('<I', f, 5)[0]) for f in frames if f[:1] != b'F']
+assert updates[:3] == [(b'S', 50), (b'G', 50), (b'G', 51)], updates
+
+# A forced break on the preceding line moves the same source location.
+# The second sync corrects the estimate once the new document commits.
+shifted = lead.rstrip('\n') + ' Inserted.\\newpage\n'
+send('1 1 420 0 50 3\n' + shifted + 'Edited.\\newpage\nFollowing.')
+frames, status = finish()
+assert status.startswith(b'K'), status
+pages = [struct.unpack_from('<I', f, 5)[0] for f in frames if f.startswith(b'S')]
+assert pages == [50, 51], pages

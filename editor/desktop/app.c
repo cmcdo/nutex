@@ -261,9 +261,11 @@ struct View {
     unsigned first, last;
     bool glyph[32], keep, success;
     unsigned pixels, base;
+    unsigned line, column, target, x, y;
     bool cancel;
 };
 static void nudge(struct View *v, char kind, unsigned id);
+static void word(GString *out, guint32 n);
 
 // Only poll for cancellation while a live build is in flight. An empty
 // request wakes --interrupt-on-input without adding a reply to the pipe.
@@ -335,6 +337,47 @@ static bool reply(const char *prefix, struct View *v) {
     return false;
 }
 
+// Resolve against the last committed PDF before asking for the next build.
+// Check again after commit: inserting a line can move the caret across a break.
+static bool locate(const char *name, struct View *v, bool before) {
+    if (!v->line || !name) {
+        return true;
+    }
+    char answer[sizeof compiler.buffer + 1];
+    if (fprintf(compiler.in, "sync %s %u %u\n", name, v->line, v->column) < 0 || fflush(compiler.in) ||
+        !next_line(answer, v, false)) {
+        return false;
+    }
+    unsigned page;
+    double x, y;
+    if (sscanf(answer, "sync page=%5u x=%lf y=%lf", &page, &x, &y) != 3 || !page || page > 65535 ||
+        !(x >= 0 && x < 1000000 && y >= 0 && y < 1000000)) {
+        return g_str_has_prefix(answer, "sync ") || g_str_has_prefix(answer, "error sync");
+    }
+    unsigned left = x * 100, top = y * 100;
+    if (v->target == page && v->x == left && v->y == top) {
+        return true;
+    }
+    v->target = page;
+    v->x = left;
+    v->y = top;
+    if (before && (page < v->first || page > v->last)) {
+        unsigned ahead = MAX(1u, v->last - v->first);
+        v->first = page;
+        v->last = MIN(65535u, page + ahead);
+        v->base = 0;
+    }
+    g_autoptr(GString) msg = g_string_new("S");
+    word(msg, compiler.epoch);
+    word(msg, page);
+    word(msg, left);
+    word(msg, top);
+    word(msg, v->first);
+    word(msg, v->last);
+    frame(msg);
+    return true;
+}
+
 static bool rebuild(const char *dir, const char *name, const char *data, struct View *v) {
     if (!compiler.pid) {
         if (!launch(dir) || !reply("build status=", v)) {
@@ -357,11 +400,20 @@ static bool rebuild(const char *dir, const char *name, const char *data, struct 
         }
         replace(&compiler.overlay, name);
     }
+    if (!locate(name, v, true)) {
+        return false;
+    }
     if (v->first &&
         (fprintf(in, "view %u %u glyphs\n", v->first, v->last) < 0 || !reply("view first=", v))) {
         return false;
     }
-    return fputs("build\n", in) >= 0 && reply("build status=", v);
+    if (fputs("build\n", in) < 0 || !reply("build status=", v)) {
+        return false;
+    }
+    if (v->success && !v->cancel) {
+        return locate(name, v, false);
+    }
+    return true;
 }
 
 static bool render(GString *out, const char *page, const char *width) {
@@ -535,7 +587,11 @@ static const char *build(const char *data, struct View *v, GString *out) {
         g_string_append(out, sizes->str);
         return NULL;
     }
-    if (!render(sizes, "sizes", NULL)) {
+    const char *mode = "sizes";
+    if (v->first) {
+        mode = "metrics";
+    }
+    if (!render(sizes, mode, NULL)) {
         return "Cannot read PDF page sizes";
     }
     if (v->first) {
@@ -569,7 +625,9 @@ static void live_request(void) {
         return;
     }
     *body++ = 0;
-    if (sscanf(request, "%5u %5u %4u %10u", &v.first, &v.last, &v.pixels, &v.base) != 4 || !v.first ||
+    int fields = sscanf(request, "%5u %5u %4u %10u %8u %8u", &v.first, &v.last, &v.pixels, &v.base,
+                        &v.line, &v.column);
+    if ((fields != 4 && fields != 6) || !v.first || v.line > LIMIT + 1 || v.column > LIMIT ||
         v.last > 65535 || v.last < v.first || v.last - v.first >= 32 || v.pixels < 64 ||
         v.pixels > 3072) {
         disconnect_live();
@@ -592,7 +650,7 @@ static void live_request(void) {
 
 static const char *action(char *op, const char *data, GString *out, const char **mime) {
     if (eq(op, "sizes")) {
-        if (!render(out, "sizes", NULL)) {
+        if (!render(out, "metrics", NULL)) {
             return "Cannot read PDF page sizes";
         }
         return NULL;

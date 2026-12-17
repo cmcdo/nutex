@@ -8,7 +8,8 @@ main,section,article{min-height:0;overflow:hidden}
 #source,#ink{font:15px/24px monospace;white-space:pre;tab-size:4;margin:0}
 #source{color:transparent;caret-color:#f7fcff;background:transparent;overflow:hidden}
 #ink{position:absolute;pointer-events:none;left:20px;top:20px;color:#e0e7ef}
-#ink div{height:24px}
+#blink{position:absolute;display:none;width:1px;height:18px;background:#f7fcff;pointer-events:none}.paper #blink{background:#131824}
+#ink div{position:absolute;left:0;height:24px;white-space:pre}
 .command{color:#89cdfa}.keyword{color:#c9a6ff}.brace{color:#f5bf71}.comment{color:#81ac92}.math{color:#ff8e99}
 body.paper,body.paper #code{background:#fbfaf7;color:#253242}
 .paper header,.paper aside,.paper .bar{background:#e9edf1;color:#273549}
@@ -20,7 +21,7 @@ body.paper,body.paper #code{background:#fbfaf7;color:#253242}
 </style></head><body>
 <header><strong>NuTeX</strong><span id="title">Choose a main document</span><button id="theme">Light</button><button id="main">Set main</button><button id="save">Save</button><button id="build">Build PDF</button></header>
 <main><aside><small>EXPLORER</small><div id="root"></div><div id="files"></div><input id="new" placeholder="New file + Enter"></aside>
-<section><div class="bar"><span id="file">Open a file to begin</span><span id="dirty"></span></div><div id="code"><div id="canvas"><textarea wrap="off" id="source" spellcheck="false" disabled></textarea><div id="ink" aria-hidden="true"></div></div></div></section>
+<section><div class="bar"><span id="file">Open a file to begin</span><span id="dirty"></span></div><div id="code"><div id="canvas"><textarea wrap="off" id="source" spellcheck="false" disabled></textarea><div id="ink" aria-hidden="true"></div><div id="blink" aria-hidden="true"></div></div></div></section>
 <article><div class="bar"><small>PDF</small><button id="zoom" title="Change PDF zoom">Fit</button><span id="counter"></span><button id="live">Live off</button></div><div id="view"><div id="note">Build PDF or enable live preview for a trusted document.</div><div id="sheets"></div></div></article></main>
 <footer><span id="status">Ready</span>Ctrl+S save · Ctrl+Enter build</footer>
 <script>
@@ -30,7 +31,8 @@ let saved='', main='', current='';
 // the visible source lines, with the same fixed line step and no soft wraps.
 const pane=$('code'), ink=$('ink');
 const lineStep=24, inset=20;
-let rows=[],firstRow=-1,lastRow=-1;
+let rows=[],starts=[],firstRow=-1,lastRow=-1,sourceText='';
+const painted=new Map();
 function colourLine(line){
  const row=document.createElement('div');
  const re=/\\(?:[a-zA-Z@]+|.)|%.*|[{}\[\]]|\$\$?|[&^_#]/g;
@@ -44,35 +46,74 @@ function colourLine(line){
  if(at<line.length)row.appendChild(document.createTextNode(line.slice(at)));
  return row;
 }
-function highlight(){
- const first=Math.max(0,Math.floor(pane.scrollTop/lineStep)-8);
- const last=Math.min(rows.length,first+Math.ceil(pane.clientHeight/lineStep)+18);
- if(first===firstRow&&last===lastRow)return;
- firstRow=first;lastRow=last;
- ink.style.top=(inset+first*lineStep)+'px';ink.textContent='';
- for(let i=first;i<last;i++)ink.appendChild(colourLine(rows[i]));
+// Keep the textarea intact for native selection, input methods and undo.
+// Only recolour changed lines; scroll the existing layer between row boundaries.
+function highlight(changed=false){
+ const top=Math.max(0,Math.floor((pane.scrollTop-inset)/lineStep));
+ const bottom=Math.min(rows.length,top+Math.ceil(pane.clientHeight/lineStep)+3);
+ if(!changed&&firstRow<=top&&bottom<=lastRow)return;
+ firstRow=Math.max(0,top-8);lastRow=Math.min(rows.length,bottom+8);
+ for(const [i,node] of painted){
+  if(i<firstRow||i>=lastRow){node.remove();painted.delete(i)}
+ }
+ for(let i=firstRow;i<lastRow;i++){
+  const old=painted.get(i);
+  if(old&&old.sourceLine===rows[i])continue;
+  const node=colourLine(rows[i]);node.sourceLine=rows[i];
+  node.style.top=i*lineStep+'px';
+  if(old)old.remove();
+  painted.set(i,node);ink.appendChild(node);
+ }
 }
 function refreshCode(){
- rows=src.value.split('\n');
- let longest=0;
- for(const line of rows)longest=Math.max(longest,line.length);
- src.style.width=Math.max(pane.clientWidth,2*inset+Math.ceil(longest*9.1)+16)+'px';
- src.style.height=Math.max(pane.clientHeight,2*inset+rows.length*lineStep)+'px';
- firstRow=-1;highlight();
+ sourceText=src.value;
+ rows=sourceText.split('\n');starts.length=rows.length;
+ let longest=0,offset=0;
+ for(let i=0;i<rows.length;i++){
+  starts[i]=offset;offset+=rows[i].length+1;longest=Math.max(longest,rows[i].length);
+ }
+ const width=Math.max(pane.clientWidth,2*inset+Math.ceil(longest*9.1)+16)+'px';
+ const height=Math.max(pane.clientHeight,2*inset+rows.length*lineStep)+'px';
+ if(src.style.width!==width)src.style.width=width;
+ if(src.style.height!==height)src.style.height=height;
+ highlight(true);
 }
-function followCaret(){
- const prefix=src.value.slice(0,src.selectionEnd);
- const top=inset+(prefix.split('\n').length-1)*lineStep;
+function cursor(){
+ const pos=src.selectionDirection==='backward'?src.selectionStart:src.selectionEnd;
+ let lo=0,hi=starts.length;
+ while(lo+1<hi){const mid=(lo+hi)>>1;if(starts[mid]<=pos)lo=mid;else hi=mid}
+ return {row:lo,column:pos-starts[lo]};
+}
+// The transparent textarea still shapes every line when painted. During
+// typing on long files show just the insertion bar over the coloured text.
+// Keep native control handling for selection, pointer placement and IME.
+const blink=$('blink');
+let caretTimer=0;
+function nativeCaret(){
+ if(!caretTimer)return;
+ clearTimeout(caretTimer);caretTimer=0;
+ blink.style.display='none';src.style.opacity='';
+}
+function followCaret(typing=false){
+ const {row,column}=cursor();
+ const top=inset+row*lineStep;
  if(top<pane.scrollTop)pane.scrollTop=Math.max(0,top-inset);
  else if(top+lineStep>pane.scrollTop+pane.clientHeight)pane.scrollTop=top+lineStep+inset-pane.clientHeight;
- const x=inset+(prefix.length-prefix.lastIndexOf('\n')-1)*9.03;
+ const x=inset+column*9.03;
+ if(typing&&rows.length>300&&src.selectionStart===src.selectionEnd&&/^[ -~]*$/.test(rows[row].slice(0,column))){
+  clearTimeout(caretTimer);
+  blink.style.left=Math.floor(x)+'px';blink.style.top=(top+3)+'px';
+  blink.style.display='block';src.style.opacity='0';
+  caretTimer=setTimeout(nativeCaret,400);
+ }else nativeCaret();
  if(x<pane.scrollLeft)pane.scrollLeft=Math.max(0,x-inset);
  else if(x+4>pane.scrollLeft+pane.clientWidth)pane.scrollLeft=x+inset-pane.clientWidth;
  highlight();
 }
-pane.addEventListener('scroll',highlight);
+for(const event of ['blur','mousedown','pointerdown','keydown','compositionstart'])src.addEventListener(event,nativeCaret);
+pane.addEventListener('scroll',()=>highlight());
 window.addEventListener('resize',refreshCode);
-src.addEventListener('keyup',e=>{if(/^(Arrow|Home|End)/.test(e.key))followCaret()});
+src.addEventListener('keyup',e=>{if(/^(Arrow|Home|End|Page)/.test(e.key))followCaret()});
 $('theme').onclick=()=>{document.body.classList.toggle('paper');$('theme').textContent=document.body.classList.contains('paper')?'Dark':'Light'};
 function statusText(s){$('status').textContent=s}
 async function api(op,text=''){
@@ -158,6 +199,27 @@ function connect(){
   };
  }catch(e){console.warn('Using HTTP preview:',e.message)}
 }
+let paperWidths=[],pdfGeneration=0;
+function metrics(lines){
+ const pairs=lines.map(line=>line.split(' ').map(Number));
+ if(!pairs.length||pairs.some(([ratio,w])=>!Number.isFinite(ratio)||!Number.isFinite(w)||ratio<=0||w<=0))throw Error('Invalid PDF page sizes');
+ paperWidths=pairs.map(pair=>pair[1]);
+ return pairs.map(pair=>pair[0]);
+}
+// Only move if the edited point is outside the viewport. Keep manual scroll
+// and zoom stable when the user can already see it.
+function reveal(point){
+ const {page,x,y}=point,i=page-1;
+ if(!paperWidths[i])return;
+ const scale=width/paperWidths[i],top=offsets[i]+y*scale,left=x*scale;
+ if(top<view.scrollTop+12||top>view.scrollTop+view.clientHeight-36){
+  view.scrollTop=Math.max(0,top-view.clientHeight*.4);
+ }
+ if(left<view.scrollLeft||left>view.scrollLeft+view.clientWidth-32){
+  view.scrollLeft=Math.max(0,left-view.clientWidth/2);
+ }
+ drawPages();
+}
 function refreshPDF(){glyphPages.clear();revision++;drawPages()}
 function receiveNudge(bytes){
  const job=pending;if(!job)return;
@@ -165,9 +227,11 @@ function receiveNudge(bytes){
  if(kind==='K'||kind==='E'||kind==='R'){
   const text=new TextDecoder().decode(bytes.slice(1)).trim();
   pending=null;
+  if(kind!=='E')pdfGeneration++;
   if(kind==='R'||job.missed||(kind==='E'&&job.painted)||(kind==='K'&&job.seq!==changes))refreshPDF();
+  else if(job.point)drawPages();
   if(job.seq===changes)statusText(text);
-  checkSizes();
+  checkSizes(job.seq===changes&&kind!=='E'?job.point:null);
   job.resolve();return;
  }
  const generation=data.getUint32(1,true),n=data.getUint32(5,true);
@@ -175,10 +239,21 @@ function receiveNudge(bytes){
  try{
   if(kind==='F'){fonts.add(n,bytes.slice(9));return}
   if(job.seq!==changes)return;
+  if(kind==='S'){
+   job.point={page:n,x:data.getUint32(9,true)/100,y:data.getUint32(13,true)/100};
+   // A jump may leave an edge of the old viewport in sight. Reconcile
+   // any such page outside the requested range with the committed PDF.
+   const first=data.getUint32(17,true),last=data.getUint32(21,true);
+   for(const [i,box] of shown){
+    if(i+1<first||i+1>last){box.version=undefined;glyphPages.delete(i+1)}
+   }
+   reveal(job.point);return;
+  }
   job.painted=true;
   const box=shown.get(n-1);
-  if(!box||box.pixels!==job.pixels||bytes.byteLength<=9){job.missed=true;return}
-  box.ticket=(box.ticket||0)+1;
+  if(!box)return;
+  if(box.pixels!==job.pixels||bytes.byteLength<=9){job.missed=true;return}
+  box.version=revision;box.ticket=(box.ticket||0)+1;
   glyphPages.delete(n);
   if(kind==='G'){
    const page=decodePage(bytes.slice(13));
@@ -203,23 +278,24 @@ function receiveNudge(bytes){
 }
 // Page count and paper sizes may change. Reconcile after a burst of edits,
 // never between a page announcement and painting it.
-function checkSizes(){
+function checkSizes(point){
  clearTimeout(sizeTimer);
  const file=main;
  sizeTimer=setTimeout(()=>run(async()=>{
   if(file!==main||!ratios.length)return;
-  const sizes=(await api('sizes')).trim().split('\n').map(Number);
-  if(sizes.some(x=>!Number.isFinite(x)||x<=0))return;
-  if(sizes.length!==ratios.length||sizes.some((x,i)=>x!==ratios[i])){ratios=sizes;layoutPages()}
+  const sizes=metrics((await api('sizes')).trim().split('\n'));
+  if(sizes.length!==ratios.length||sizes.some((x,i)=>x!==ratios[i])){ratios=sizes;layoutPages();if(point)reveal(point)}
  }),180);
 }
 async function nudge(text,seq){
  const first=firstPage(view.scrollTop)+1,last=Math.min(first+31,firstPage(view.scrollTop+view.clientHeight)+1);
+ const {row,column}=cursor();
+ const byteColumn=new TextEncoder().encode(rows[row].slice(0,column)).length;
  const pixels=shown.get(first-1).pixels,base=shown.get(first-1).serial||0;
  clearTimeout(sizeTimer);
  await new Promise((resolve,reject)=>{
   pending={seq,pixels,first,base,resolve,reject,missed:false,painted:false};
-  socket.send(first+' '+last+' '+pixels+' '+base+'\n'+text);
+  socket.send(first+' '+last+' '+pixels+' '+base+' '+(row+1)+' '+byteColumn+'\n'+text);
  });
 }
 connect();
@@ -243,16 +319,25 @@ function paintGlyphs(box,page,pixels){
 function drawPages(){
  if(!ratios.length)return;
  const top=view.scrollTop, first=firstPage(top), last=firstPage(top+view.clientHeight);
- $('counter').textContent=(firstPage(top+view.clientHeight/2)+1)+' / '+ratios.length;
+ const counter=(firstPage(top+view.clientHeight/2)+1)+' / '+ratios.length;
+ if($('counter').textContent!==counter)$('counter').textContent=counter;
  for(const [i,box] of shown){
   if(i<first||i>last||i>=ratios.length){box.remove();shown.delete(i);glyphPages.delete(i+1)}
  }
  for(let i=first;i<=last;i++){
   let box=shown.get(i);
-  if(!box){if(pending)pending.missed=true;box=document.createElement('div');box.className='sheet';sheets.appendChild(box);shown.set(i,box)}
-  box.style.top=offsets[i]+'px';box.style.height=(offsets[i+1]-offsets[i]-14)+'px';
+  if(!box){
+   if(pending&&!pending.point)pending.missed=true;
+   box=document.createElement('div');box.className='sheet';sheets.appendChild(box);shown.set(i,box);
+  }
+  const y=offsets[i]+'px',h=(offsets[i+1]-offsets[i]-14)+'px';
+  if(box.style.top!==y)box.style.top=y;
+  if(box.style.height!==h)box.style.height=h;
   const pixels=Math.min(3072,Math.max(64,Math.round(width*(window.devicePixelRatio||1))));
   if(box.version===revision&&box.pixels===pixels)continue;
+  // When jumping to an edit, let its early page arrive before requesting
+  // any missing neighbours from the final PDF.
+  if(pending&&pending.point&&box.version===undefined){box.pixels=pixels;continue}
   const ticket=box.ticket=(box.ticket||0)+1;
   box.pixels=pixels;
   box.version=revision;
@@ -262,7 +347,7 @@ function drawPages(){
   img.alt='Page '+(i+1);
   img.onload=()=>{if(box.ticket===ticket&&box.version===version&&box.pixels===pixels&&shown.get(i)===box){box.textContent='';box.appendChild(img)}};
   img.onerror=()=>{if(box.ticket===ticket&&box.version===version&&box.pixels===pixels&&shown.get(i)===box)box.textContent='Page unavailable'};
-  img.src=location.pathname+'page/'+(i+1)+'?w='+pixels+'&v='+version;
+  img.src=location.pathname+'page/'+(i+1)+'?w='+pixels+'&v='+version+'-'+pdfGeneration;
  }
 }
 function layoutPages(){
@@ -282,8 +367,7 @@ view.addEventListener('scroll',drawPages);
 window.addEventListener('resize',layoutPages);
 function showBuild(result){
  const lines=result.trim().split('\n');statusText(lines.shift());
- const sizes=lines.map(Number);
- if(!sizes.length||sizes.some(x=>!Number.isFinite(x)||x<=0))throw Error('Invalid PDF page sizes');
+ const sizes=metrics(lines);
  $('note').style.display='none';revision++;
  if(sizes.length===ratios.length&&sizes.every((x,i)=>x===ratios[i])&&width===targetWidth()){drawPages();return}
  // Preserve the page and relative position when the document reflows.
@@ -306,7 +390,7 @@ function schedule(){
 async function compile(manual){
  clearTimeout(timer);
  if(manual){await save();if(!main)listing(await api('main'));setLive(true)}
- const text=src.value,seq=changes;
+ const text=sourceText,seq=changes;
  if(!manual&&text!==saved&&ratios.length&&socket&&socket.readyState===1){
   try{await nudge(text,seq);return}catch(e){pending=null;refreshPDF();if(seq!==changes)return}
  }
@@ -322,7 +406,7 @@ $('live').onclick=()=>run(async()=>{
 });
 $('new').onkeydown=e=>{if(e.key==='Enter')run(async()=>{await openFile('new',$('new').value);$('new').value='';listing(await api('list'))})};
 $('main').onclick=()=>run(async()=>{
- listing(await api('main'));setLive(false);ratios=[];offsets=[];shown.clear();sheets.textContent='';sheets.style.height='0px';
+ listing(await api('main'));setLive(false);paperWidths=[];ratios=[];offsets=[];shown.clear();sheets.textContent='';sheets.style.height='0px';
  $('counter').textContent='';$('note').style.display='block';statusText('Main file set');
 });
 $('save').onclick=()=>run(async()=>{
@@ -330,11 +414,11 @@ $('save').onclick=()=>run(async()=>{
  if(live)await compile(false);
 });
 $('build').onclick=()=>run(()=>compile(true));
-function markDirty(){$('dirty').textContent=src.value===saved?'':'● Unsaved'}
-src.oninput=()=>{
+function markDirty(){const value=sourceText===saved?'':'● Unsaved';if($('dirty').textContent!==value)$('dirty').textContent=value}
+src.oninput=e=>{
  changes++;
  if(pending&&!pending.cancel&&socket.readyState===1){pending.cancel=true;socket.send('!')}
- markDirty();schedule();refreshCode();followCaret();
+ schedule();refreshCode();markDirty();followCaret(!e.isComposing);
 };
 document.addEventListener('keydown',e=>{if(e.ctrlKey&&(e.key==='s'||e.key==='Enter')){e.preventDefault();$(e.key==='s'?'save':'build').onclick()}});
 window.addEventListener('beforeunload',e=>{if(src.value!==saved){e.preventDefault();e.returnValue=''}});
