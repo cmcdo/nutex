@@ -47,12 +47,8 @@ section{width:41%}article{width:39%;background:#202935}
 #sheets{position:relative;width:100%}
 .sheet{position:absolute;left:0;right:0;background:white;color:#253242;box-shadow:0 4px 15px #111822}
 .sheet img,.sheet canvas{display:block;width:100%;height:100%}
-#note,#welcome{position:absolute;top:25%;left:8%;width:84%;text-align:center;color:#abbccc;font-size:13px;line-height:21px}
-h2{font:normal 26px serif;color:#e3edf6;margin:0 0 10px}
-#welcome{top:34%;z-index:1}#welcome button{color:#9ce1cd;margin:16px auto 0;border:1px solid #3a5056}
-#note p,#welcome p{margin:0 auto;max-width:260px}
-kbd{display:inline-block;padding:2px 6px;border:1px solid #455566;border-radius:4px;font:11px Inter,sans-serif;color:#cad6e6}
-#note div{margin-top:16px}
+#welcome{position:absolute;top:34%;left:0;width:100%;z-index:1}
+#welcome button{color:inherit;margin:auto;border:1px solid #444}
 footer{height:30px;gap:12px;padding:0 16px;font-size:12px;background:#171e27;border-top:1px solid #303a46;color:#99acbf}
 #state{color:#8adcc4}#status{color:#b5c7d9}#place{white-space:pre}footer .divider{height:14px}
 /* Daylight */
@@ -60,10 +56,10 @@ body.paper,.paper #code{background:#fffefa;color:#253242}
 .paper header,.paper footer,.paper .bar{background:#f6f7f6;border-color:#d8dfe2;color:#384959}
 .paper section,.paper article{border-color:#d8dfe2}
 .paper .divider{background:#cdd7db}
-.paper .brand,.paper #title,.paper #file,.paper h2{color:#203346}
+.paper .brand,.paper #title,.paper #file{color:#203346}
 .paper #state,.paper #main:disabled,.paper .lineNo.here{color:#147665}
-.paper #title,.paper #sidebar,.paper #main,.paper #counter,.paper #zoom,.paper #status,.paper #note,.paper #welcome{color:#516778}
-.paper #save,.paper #welcome button,.paper kbd,.paper input{border-color:#bacbd2;color:#314b5a}
+.paper #title,.paper #sidebar,.paper #main,.paper #counter,.paper #zoom,.paper #status,.paper #welcome{color:#516778}
+.paper #save,.paper #welcome button,.paper input{border-color:#bacbd2;color:#314b5a}
 .paper button:hover{background:#dfe9ec}.paper input{background:white}
 .paper #build{background:#126e61;color:#fff}.paper #build:hover{background:#0c5d51}
 .paper #live{background:#e2e8eb;color:#536576}.paper #live.active{background:#d4eee5;color:#136657}
@@ -170,15 +166,13 @@ main{height:calc(100vh - 51px)}footer{height:19px;padding:0 10px;font-size:11px;
 <section id="editor">
 <div class="bar"><span id="file">Source</span><span id="dirty"></span><button id="main">Set main</button></div>
 <div id="code">
-<div id="welcome"><h2>Start writing</h2><p>Choose a file from the project tree or create a new one.</p><button id="create">New file</button></div>
+<div id="welcome"><button id="create">New file</button></div>
 <div id="canvas"><textarea wrap="off" id="source" spellcheck="false" disabled></textarea><div id="ink" aria-hidden="true"></div><div id="blink" aria-hidden="true"></div></div></div>
 </section>
 <div id="splitter" role="separator" aria-label="Editor width" aria-orientation="vertical" aria-valuemin="20" aria-valuemax="80" tabindex="0"></div>
 <article id="previewPane">
 <div class="bar"><span id="preview">PDF Preview</span><span id="counter"></span><button id="zoom" title="Change PDF zoom"><span id="scale">Fit</span></button><button id="live" aria-pressed="false"><i></i><span id="liveLabel">Live off</span></button></div>
-<div id="view"><div id="note">
-<h2>PDF preview</h2><p>Build your document once, then watch it update as you type.</p><div><kbd>Ctrl</kbd> + <kbd>Enter</kbd></div>
-</div><div id="sheets"></div></div>
+<div id="view"><div id="sheets"></div></div>
 </article></main>
 <footer><i id="state"></i><span id="status">Ready</span><span id="mode"></span><span id="place"></span><div class="divider"></div><span id="language">LaTeX</span><span>UTF-8</span></footer>
 <script>
@@ -1138,7 +1132,7 @@ function showBuild(result){
  uncertain.clear();
  const lines=result.trim().split('\n');statusText(lines.shift());
  const sizes=metrics(lines);
- $('note').style.display='none';revision++;
+ revision++;
  if(sizes.length===ratios.length&&sizes.every((x,i)=>x===ratios[i])&&width===targetWidth()){drawPages();return}
  // Preserve the page and relative position when the document reflows.
  ratios=sizes;
@@ -1189,7 +1183,7 @@ $('live').onclick=()=>run(async()=>{
 });
 $('main').onclick=()=>run(async()=>{
  setMain(await api('main'));setLive(false);lookupId++;markPDF(null);paperWidths=[];ratios=[];offsets=[];shown.clear();sheets.textContent='';sheets.style.height='0px';
- $('counter').textContent='';$('note').style.display='block';statusText('Main file set');
+ $('counter').textContent='';statusText('Main file set');
 });
 $('save').onclick=()=>run(async()=>{
  await save();
@@ -1251,7 +1245,7 @@ async function watchPreview(){
     const [serial,scheme,point]=JSON.parse(state);
     themeTo(scheme);
     if(!serial){
-     $('note').style.display='block';sheets.textContent='';shown.clear();ratios=[];offsets=[];sheets.style.height='0px';
+     sheets.textContent='';shown.clear();ratios=[];offsets=[];sheets.style.height='0px';
     }else if(serial!==viewSerial){
      const sizes=await api('sizes');
      showBuild('PDF preview\n'+sizes);
