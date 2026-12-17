@@ -55,11 +55,30 @@ void *zeroed_lazy(size_t count, size_t element_size) {
     return block;
 }
 
+enum { GIVE_PAGE = 4096 };
+
+static bool page_is_zero(const uint8_t *page) {
+    static const uint8_t zeros[GIVE_PAGE];
+    return memcmp(page, zeros, GIVE_PAGE) == 0;
+}
+
 /* A copy of `old_count` elements of `old` at the start of a zeroed array of `new_count`; `old` is freed. */
 static void *grow_zeroed(void *old, size_t old_count, size_t new_count, size_t element_size) {
     void *fresh = zeroed_lazy(new_count, element_size);
-    if (old_count > 0) {
-        memcpy(fresh, old, old_count * element_size);
+    /* A dense copy would fault every unused cell and recorder stamp into RAM.
+     * The new array already reads as zero, so only copy blocks containing state. */
+    size_t bytes = old_count * element_size;
+    size_t at = 0;
+    if (bytes >= ZEROED_LAZY_MIN_BYTES) {
+        while (bytes - at >= GIVE_PAGE) {
+            if (!page_is_zero((const uint8_t *)old + at)) {
+                memcpy((uint8_t *)fresh + at, (const uint8_t *)old + at, GIVE_PAGE);
+            }
+            at += GIVE_PAGE;
+        }
+    }
+    if (at < bytes) {
+        memcpy((uint8_t *)fresh + at, (const uint8_t *)old + at, bytes - at);
     }
     free(old);
     return fresh;
@@ -98,8 +117,6 @@ void region_grow(Region *region, size_t needed) {
 
 /* ---- the pages of the cell arrays given back between builds (roadmap 5.86) ---- */
 
-enum { GIVE_PAGE = 4096 };
-
 /* Pages [lo, hi) of a live array given back: they read as zeros afterwards, as they did when the array was made (calloc). */
 static bool pages_give_back(uintptr_t lo, uintptr_t hi) {
     if (hi <= lo) {
@@ -108,16 +125,6 @@ static bool pages_give_back(uintptr_t lo, uintptr_t hi) {
     if (madvise((void *)lo, hi - lo, MADV_DONTNEED) != 0) {
         fprintf(stderr, "NuTeX: giving back the pages of a cell array: %s\n", strerror(errno));
         return false;
-    }
-    return true;
-}
-
-static bool page_is_zero(const uint8_t *page) {
-    const uint64_t *w = (const uint64_t *)page;
-    for (size_t i = 0; i < GIVE_PAGE / sizeof *w; ++i) {
-        if (w[i] != 0) {
-            return false;
-        }
     }
     return true;
 }

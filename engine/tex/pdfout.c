@@ -63,6 +63,7 @@ struct PdfState {
     size_t map_len;
     size_t *map_index;          /* the offsets of the lines of map_text that have a TFM name, sorted by the name (map_default_has) */
     size_t map_index_count;
+    struct MapPsCache *map_ps_cache;
     bool map_read;
     unsigned long map_generation;
     struct PdfCache *cache;
@@ -372,6 +373,7 @@ void pdf_free(TexState *s) {
     free(s->pdf->map_text);
     free(s->pdf->map_path);
     free(s->pdf->map_index);
+    free(s->pdf->map_ps_cache);
     cache_free(s->pdf->cache);
     free(s->pdf->glyph_format);
     free(s->pdf);
@@ -399,6 +401,8 @@ static void map_read(TexState *s, struct PdfState *p) {
     free(p->map_text);
     free(p->map_path);
     free(p->map_index);
+    free(p->map_ps_cache);
+    p->map_ps_cache = NULL;
     p->map_text = NULL;
     p->map_path = NULL;
     p->map_index = NULL;
@@ -1307,7 +1311,7 @@ static bool map_ps_matches(const MapPsEntry *e, const char *ps, long slant, long
 }
 
 /* The entry of pdftex.map for the key: the first line that names it with a Type 1 font file. */
-static bool map_ps_default(struct PdfState *p, const char *ps, long slant, long extend, MapPsEntry *out) {
+static bool map_ps_scan(struct PdfState *p, const char *ps, long slant, long extend, MapPsEntry *out) {
     if (p->map_text == NULL) {
         return false;
     }
@@ -1344,6 +1348,50 @@ static bool map_ps_default(struct PdfState *p, const char *ps, long slant, long 
         at = end;
     }
     return false;
+}
+
+/* Figures ask for the same PostScript names on every build. Keep a bounded ring
+ * of hits and misses for the immutable default map only. map_read drops it when
+ * replacing the text; document map changes and file availability are checked below. */
+enum { MAP_PS_SLOTS = 32 };
+struct MapPsCache {
+    MapPsEntry entries[MAP_PS_SLOTS];
+    size_t count, next;
+};
+
+static bool map_ps_default(struct PdfState *p, const char *ps, long slant, long extend, MapPsEntry *out) {
+    if (p->map_text == NULL) {
+        return false;
+    }
+    if (p->map_ps_cache == NULL) {
+        p->map_ps_cache = xcalloc(1, sizeof *p->map_ps_cache);
+    }
+    struct MapPsCache *cache = p->map_ps_cache;
+    for (size_t i = 0; i < cache->count; ++i) {
+        const MapPsEntry *entry = &cache->entries[i];
+        if (map_ps_matches(entry, ps, slant, extend)) {
+            if (entry->type1_file) {
+                *out = *entry;
+            }
+            return entry->type1_file;
+        }
+    }
+    MapPsEntry *entry = &cache->entries[cache->next];
+    if (map_ps_scan(p, ps, slant, extend, entry)) {
+        *out = *entry;
+    } else {
+        /* A miss keeps just the lookup key. ps is a suffix of name[256] in figure_font_map. */
+        memset(entry, 0, sizeof *entry);
+        memcpy(entry->ps, ps, strlen(ps) + 1);
+        entry->has_ps = true;
+        entry->slant = slant;
+        entry->extend = extend;
+    }
+    cache->next = (cache->next + 1) % MAP_PS_SLOTS;
+    if (cache->count < MAP_PS_SLOTS) {
+        cache->count += 1;
+    }
+    return entry->type1_file;
 }
 
 /* The PdfFont that replaces a figure's font of this /BaseFont, as an index into p->fonts, or SIZE_MAX when pdfTeX copies the font. */
@@ -3211,6 +3259,36 @@ static void text_glyph(const TexState *s, StrBuf *c, TextState *t, const int *fo
     t->pen_x_sp += advance_sp;
 }
 
+/* pdfTeX strokes rules up to one bp thick, testing height first. Centre the stroke
+ * in sp before rounding to the output grid: rounding the edges instead moves fraction bars. */
+#define ONE_BP_SP ((ONE_HUNDRED_BP_SP + 50) / 100)
+static void stroke_rule(StrBuf *c, const POp *op, int64_t x_sp, int64_t y_sp, int digits) {
+    int64_t cx = x_sp;
+    int64_t cy = y_sp;
+    int64_t thickness = op->h;
+    if (op->h <= ONE_BP_SP) {
+        cy += op->h / 2;
+    } else {
+        cx += op->w / 2;
+        thickness = op->w;
+    }
+    put(c, "q\n1 0 0 1 ");
+    put_bp(c, cx, digits);
+    put(c, " ");
+    put_bp(c, cy, digits);
+    put(c, " cm\n[]0 d 0 J ");
+    put_bp(c, thickness, digits);
+    put(c, " w 0 0 m ");
+    if (op->h <= ONE_BP_SP) {
+        put_bp(c, op->w, digits);
+        put(c, " 0");
+    } else {
+        put(c, "0 ");
+        put_bp(c, op->h, digits);
+    }
+    put(c, " l S\nQ\n");
+}
+
 /* The content stream of one page; with `places`, each glyph and rule is also told to it as it is written (pdf_page_places). */
 static void page_content_walk(TexState *s, const PdfItem *it, StrBuf *c, const int *font_num, const PdfPlaceSink *places) {
     TextState text;
@@ -3282,9 +3360,18 @@ static void page_content_walk(TexState *s, const PdfItem *it, StrBuf *c, const i
         }
         case PO_RULE: {
             text_end(c, &text);
-            put_num(c, X); put(c, " "); put_num(c, Y); put(c, " ");
-            put_num(c, op->w * BP_PER_SP); put(c, " "); put_num(c, op->h * BP_PER_SP);
-            put(c, " re f\n");
+            if (!s->unicode && (op->h <= ONE_BP_SP || op->w <= ONE_BP_SP)) {
+                stroke_rule(c, op, x_sp - text.origin_x_sp, y_sp - text.origin_y_sp, digits);
+            } else {
+                put_num(c, X);
+                put(c, " ");
+                put_num(c, Y);
+                put(c, " ");
+                put_num(c, op->w * BP_PER_SP);
+                put(c, " ");
+                put_num(c, op->h * BP_PER_SP);
+                put(c, " re f\n");
+            }
             if (places != NULL) {
                 double ctm_x_bp = (double)text.ctm_x_sp * BP_PER_SP;
                 double ctm_y_bp = (double)text.ctm_y_sp * BP_PER_SP;
