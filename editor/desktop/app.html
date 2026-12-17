@@ -627,6 +627,45 @@ async function nudge(text,seq){
  });
 }
 connect();
+// A local edit usually leaves thousands of identical items before and after
+// it. Compare decoded items (including colour), so colour and rule records
+// can't silently change the meaning of an otherwise identical suffix.
+function sameItem(a,b){
+ return a.kind===b.kind&&a.x===b.x&&a.y===b.y&&a.color===b.color&&
+        a.code===b.code&&a.face===b.face&&a.w===b.w&&a.h===b.h;
+}
+function patchPage(canvas,page,scale,prev){
+ if(!prev||prev.pxPerSp!==scale||prev.page.width_sp!==page.width_sp||prev.page.height_sp!==page.height_sp)return null;
+ const old=prev.page;
+ if(old.faces.length!==page.faces.length||!page.faces.every((f,i)=>{
+  const g=old.faces[i];return f.font===g.font&&f.size===g.size&&f.hscale===g.hscale;
+ }))return null;
+ const a=old.items,b=page.items,limit=Math.min(a.length,b.length);
+ let first=0,tail=0;
+ while(first<limit&&sameItem(a[first],b[first]))first++;
+ while(first+tail<limit&&sameItem(a[a.length-tail-1],b[b.length-tail-1]))tail++;
+ if(Math.max(a.length,b.length)-first-tail>128)return null;
+ const middle=prepareNow({faces:page.faces,items:b.slice(first,b.length-tail)},fonts);
+ if(middle.error)return null;
+ const boxes=prev.boxes.slice(0,first).concat(middle.boxes,prev.boxes.slice(a.length-tail));
+ const dirty={x0:Infinity,y0:Infinity,x1:-Infinity,y1:-Infinity};
+ for(const list of [prev.boxes,boxes]){
+  for(let i=first;i<list.length-tail;i++)if(list[i])growBox(dirty,list[i]);
+ }
+ if(dirty.x0===Infinity)return boxes;
+ const rect={x0:Math.max(0,Math.floor(dirty.x0*scale)-1),y0:Math.max(0,Math.floor(dirty.y0*scale)-1),
+             x1:Math.min(canvas.width,Math.ceil(dirty.x1*scale)+1),y1:Math.min(canvas.height,Math.ceil(dirty.y1*scale)+1)};
+ const w=rect.x1-rect.x0,h=rect.y1-rect.y0;
+ if(w<=0||h<=0)return boxes;
+ if(w*h>canvas.width*canvas.height/4)return null;
+ const keep=[],rects=[rect];
+ for(let i=0;i<boxes.length;i++)if(boxes[i]&&touchesAny(boxes[i],scale,rects))keep.push(i);
+ const ctx=canvas.getContext('2d'),clip=new Path2D();
+ clip.rect(rect.x0,rect.y0,w,h);
+ ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clip(clip);ctx.fillStyle='#ffffff';ctx.fill(clip);
+ drawItems(ctx,page,keep,fonts,scale);ctx.restore();
+ return boxes;
+}
 function paintGlyphs(box,page,pixels){
  if(!page)return false;
  const pxPerSp=pixels/page.width_sp, height=Math.round(pxPerSp*page.height_sp);
@@ -636,10 +675,15 @@ function paintGlyphs(box,page,pixels){
   if(!canvas||canvas.width!==pixels||canvas.height!==height||box.epoch!==epoch){
    canvas=document.createElement('canvas');canvas.width=pixels;canvas.height=height;
   }
-  const drawn=drawPage(canvas,page,fonts,pxPerSp,canvas===box.canvas?box.previous:null);
-  if(drawn.error)throw Error(drawn.error);
+  const prev=canvas===box.canvas?box.previous:null;
+  let boxes=patchPage(canvas,page,pxPerSp,prev);
+  if(!boxes){
+   const drawn=drawPage(canvas,page,fonts,pxPerSp,prev);
+   if(drawn.error)throw Error(drawn.error);
+   boxes=prepare(page,fonts).boxes;
+  }
   if(canvas!==box.firstChild){box.textContent='';box.appendChild(canvas);box.canvas=canvas}
-  box.raster=null;box.serial=0;box.previous={page,pxPerSp};box.epoch=epoch;
+  box.raster=null;box.serial=0;box.previous={page,pxPerSp,boxes};box.epoch=epoch;
   box.title='NuTeX glyph preview';
   return true;
  }catch(e){box.canvas=null;box.previous=null;console.warn('Glyph fallback:',e.message);return false}
