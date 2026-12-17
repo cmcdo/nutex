@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset="utf-8"><title>NuTeX Studio</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#161b23;color:#dce1e9;font:14px sans-serif}header,footer,.bar{display:flex;align-items:center;gap:10px;padding:0 14px}header{height:56px;background:#1d2530;border-bottom:1px solid #384352}strong{font: bold 23px serif;color:#97e6d3;margin-right:14px}button,input{font:inherit;border:1px solid #415063;border-radius:5px;color:inherit;background:#273343;padding:7px 11px;cursor:pointer}button:hover{background:#354761}#build{background:#98e5cd;color:#15342d;border:0;font-weight:bold}main{display:flex;height:calc(100vh - 90px)}aside{width:20%;padding:15px 10px;overflow:auto;background:#1c232e}section{width:41%;min-width:0;border-left:1px solid #354150}article{width:39%;min-width:0;background:#333c49}.bar{height:46px;background:#222c39;overflow:hidden}#source{display:block;width:100%;height:calc(100% - 46px);padding:20px;font:15px/1.6 monospace;color:#e0e7ef;background:#151b24;border:none;outline:none;resize:none;tab-size:4}#view{overflow:auto;height:calc(100% - 46px);padding:14px}img{display:block;width:100%;box-shadow:0 3px 15px #171923}footer{height:34px;font-size:13px;background:#203339;color:#a2e6d4}#title,#root,#file,#status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}#root{margin:12px 0;font:12px monospace;color:#a2b8ce}#files button{display:block;width:100%;text-align:left;margin:1px 0;border:none;background:transparent;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#files button:hover{background:#293949}.folder{color:#8cddd2}#new{width:100%;margin-top:10px}#sheets{position:relative;width:100%}.sheet{position:absolute;left:0;right:0;background:white;color:#253242}.sheet img,.sheet canvas{display:block;width:100%;height:100%}#counter{flex:1;text-align:center}#live.active{color:#98e5cd;border-color:#58988a}#note{padding:14px;color:#d2dce8}small{letter-spacing:2px;color:#a6b4c4}#save,#build{min-width:74px}
+*{box-sizing:border-box}body{margin:0;background:#161b23;color:#dce1e9;font:14px sans-serif}header,footer,.bar{display:flex;align-items:center;gap:10px;padding:0 14px}header{height:56px;background:#1d2530;border-bottom:1px solid #384352}strong{font: bold 23px serif;color:#97e6d3;margin-right:14px}button,input{font:inherit;border:1px solid #415063;border-radius:5px;color:inherit;background:#273343;padding:7px 11px;cursor:pointer}button:hover{background:#354761}#build{background:#98e5cd;color:#15342d;border:0;font-weight:bold}main{display:flex;height:calc(100vh - 90px)}section{width:41%;min-width:0;border-left:1px solid #354150}article{width:39%;min-width:0;background:#333c49}.bar{height:46px;background:#222c39;overflow:hidden}#source{display:block;width:100%;height:calc(100% - 46px);padding:20px;font:15px/1.6 monospace;color:#e0e7ef;background:#151b24;border:none;outline:none;resize:none;tab-size:4}#view{overflow:auto;height:calc(100% - 46px);padding:14px}img{display:block;width:100%;box-shadow:0 3px 15px #171923}footer{height:34px;font-size:13px;background:#203339;color:#a2e6d4}#title,#file,#status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}#sheets{position:relative;width:100%}.sheet{position:absolute;left:0;right:0;background:white;color:#253242}.sheet img,.sheet canvas{display:block;width:100%;height:100%}#counter{flex:1;text-align:center}#live.active{color:#98e5cd;border-color:#58988a}#note{padding:14px;color:#d2dce8}small{letter-spacing:2px;color:#a6b4c4}#save,#build{min-width:74px}
 html,body{height:100%;overflow:hidden}
 main,section,article{min-height:0;overflow:hidden}
 #code{overflow:auto;height:calc(100% - 46px);background:#151b24}
@@ -13,14 +13,55 @@ main,section,article{min-height:0;overflow:hidden}
 .command{color:#89cdfa}.keyword{color:#c9a6ff}.brace{color:#f5bf71}.comment{color:#81ac92}.math{color:#ff8e99}
 body.paper,body.paper #code{background:#fbfaf7;color:#253242}
 .paper header,.paper aside,.paper .bar{background:#e9edf1;color:#273549}
-.paper #root,.paper .folder,.paper strong,.paper small,.paper #live.active{color:#195f63}
+.paper strong,.paper small,.paper #live.active{color:#195f63}
 .paper button,.paper input{background:#f9fafc;border-color:#adb8c2;color:#253242}
-.paper #files button:hover,.paper button:hover{background:#d6e2ed}
+.paper button:hover{background:#d6e2ed}
 .paper #ink{color:#223246}.paper #source{caret-color:#131824}
 .paper .keyword{color:#8131aa}.paper .command{color:#005f9d}.paper .comment{color:#35724f}.paper .brace{color:#a65500}.paper .math{color:#b32a55}
+/* Project tree */
+aside{width:20%;min-width:0;background:#19212b;display:flex;flex-direction:column;color:#c9d4e1}
+.project{height:46px;flex:none;display:flex;align-items:center;padding:0 10px 0 15px;gap:4px;background:#202934;border-bottom:1px solid #303c4a}
+.project small{font-size:11px;letter-spacing:1.5px;flex:1}
+aside button{display:flex;align-items:center;background:transparent;border:0;color:inherit;padding:0;border-radius:5px}
+aside button:hover{background:#263441}
+.project button{width:26px;height:26px;justify-content:center;color:#afbfce}
+aside svg{display:block;flex:none;width:16px;height:16px}
+#files{overflow:auto;flex:1;min-height:0;padding:9px 8px 16px}
+#files button{width:100%;height:31px;gap:8px;padding:0 7px;text-align:left;font-size:13px}
+#files .projectRoot{font-weight:bold;font-size:14px;color:#eef5fa;margin-bottom:4px;height:33px}
+.label{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.branch{margin-left:13px;padding-left:3px;border-left:1px solid #354250}
+#files .doc{padding-left:25px}
+#files .doc svg{color:#a8b7c8}
+#files .tex svg{color:#7dcfc1}
+#files .bib svg{color:#ceb0f3}
+#files .style svg{color:#e9b875}
+#files .folderIcon{color:#8bb9e7}
+#files .arrow{width:11px;height:11px;color:#93a6bb}
+#files .selected{background:#243f43;color:#bbfae9;box-shadow:inset 2px 0 #7ce0c6}
+#files .selected:hover{background:#29484b}
+.badge{font-size:10px;letter-spacing:.4px;color:#97decd;border-radius:4px;background:#183338;padding:3px 5px}
+.empty{padding:7px 10px 8px 25px;color:#93a6bb;font-size:12px}
+#creator{display:none;padding:10px 13px;border-top:1px solid #354250}
+#where{font-size:12px;display:block;margin-bottom:7px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#new{width:100%;font-size:13px}
+.paper .project{background:#e9edf1;border-color:#d0dae1}
+.paper aside{background:#f2f5f7}
+.paper aside button{background:transparent;color:#304050}
+.paper aside button:hover{background:#e1e9ef}
+.paper #files .projectRoot{color:#1d3042}
+.paper .branch,.paper #creator{border-color:#cedae3}
+.paper #files .selected,.paper #files .selected:hover{background:#d6ede9;color:#10544c;box-shadow:inset 2px 0 #218575}
+.paper .badge{background:#c0e3dc;color:#135b50}
+.paper #files .tex svg{color:#237d71}.paper #files .bib svg{color:#7956a3}.paper #files .style svg{color:#95651c}
+.paper #files .folderIcon{color:#4076a5}.paper #files .arrow,.paper .empty,.paper #files .doc.txt svg{color:#60778b}
 </style></head><body>
 <header><strong>NuTeX</strong><span id="title">Choose a main document</span><button id="theme">Light</button><button id="main">Set main</button><button id="save">Save</button><button id="build">Build PDF</button></header>
-<main><aside><small>EXPLORER</small><div id="root"></div><div id="files"></div><input id="new" placeholder="New file + Enter"></aside>
+<main><aside aria-label="Project explorer">
+<div class="project"><small>PROJECT</small><button id="add" title="New file" aria-label="New file"></button><button id="reload" title="Refresh files" aria-label="Refresh files"></button><button id="fold" title="Collapse folders" aria-label="Collapse folders"></button></div>
+<div id="files"></div>
+<div id="creator"><label id="where" for="new"></label><input id="new" placeholder="Name, then Enter" spellcheck="false"></div>
+</aside>
 <section><div class="bar"><span id="file">Open a file to begin</span><span id="dirty"></span></div><div id="code"><div id="canvas"><textarea wrap="off" id="source" spellcheck="false" disabled></textarea><div id="ink" aria-hidden="true"></div><div id="blink" aria-hidden="true"></div></div></div></section>
 <article><div class="bar"><small>PDF</small><button id="zoom" title="Change PDF zoom">Fit</button><span id="counter"></span><button id="live">Live off</button></div><div id="view"><div id="note">Build PDF or enable live preview for a trusted document.</div><div id="sheets"></div></div></article></main>
 <footer><span id="status">Ready</span>Ctrl+S save · Ctrl+Enter build</footer>
@@ -126,18 +167,116 @@ function run(fn){
  queue=queue.then(fn).catch(e=>statusText(e.message));
  return queue;
 }
-function listing(value){
- const rows=value.split('\n');$('root').textContent=rows.shift();$('root').title=$('root').textContent;
- main=rows.shift();$('title').textContent=main||'Open a .tex file and choose Set main';
- $('files').textContent='';for(const row of rows){const folder=row[0]==='d',name=row.slice(1),button=document.createElement('button');
- button.className=folder?'folder':'';button.textContent=(folder?'[+]  ':'   ')+name;
- button.onclick=()=>run(async()=>{if(folder)listing(await api('dir',name));else await openFile('open',name)});$('files').appendChild(button)}
+// Icons are fixed artwork. Project paths and filenames are always text nodes.
+const drawings={
+ add:'M12 5v14M5 12h14',reload:'M20 10a8 8 0 1 0-1 7M20 4v6h-6',fold:'M5 9l7 6 7-6M5 4l7 6 7-6',
+ closed:'M9 5l7 7-7 7',open:'M5 9l7 7 7-7',
+ folder:'M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM2 10h20',
+ tex:'M4 8V5h16v3M12 5v14M8 19h8',bib:'M5 19V6a3 3 0 0 1 3-3h11v14H8a2 2 0 0 0 0 4h11M9 7h6M9 11h4',
+ style:'M8 5L2 12l6 7M16 5l6 7-6 7M14 3l-4 18',txt:'M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h4'
+};
+function icon(name,cls=''){
+ const wrap=document.createElement('span');
+ wrap.innerHTML='<svg class="'+cls+'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+drawings[name]+'"/></svg>';
+ return wrap.firstChild;
 }
+for(const id of ['add','reload','fold'])$(id).appendChild(icon(id));
+let project='',directory=[],destination=[];
+const folders=new Map(),expanded=new Set(),fileButtons=new Map();
+function absolute(parts){return (project==='/'?'':project)+'/'+parts.join('/')}
+function listing(value){
+ const lines=value.split('\n'),path=lines.shift();
+ if(!project){project=path;expanded.add(project)}
+ main=lines.shift();$('title').textContent=main||'Open a .tex file and choose Set main';
+ folders.set(path,lines.filter(line=>line!=='d..'&&line));
+}
+// The server only accepts single path components. All tree operations run
+// on the editor queue, so Save and Build never race a directory change.
+async function visit(parts,refresh=false){
+ let same=0;
+ while(same<parts.length&&parts[same]===directory[same])same++;
+ const here=directory.length===parts.length&&same===parts.length;
+ while(directory.length>same){listing(await api('dir','..'));directory.pop()}
+ for(const name of parts.slice(same)){listing(await api('dir',name));directory.push(name)}
+ if(here&&refresh)listing(await api('list'));
+}
+function label(text,cls='label'){
+ const span=document.createElement('span');span.className=cls;span.textContent=text;return span;
+}
+function drawTree(){
+ const tree=$('files'),scroll=tree.scrollTop;
+ tree.textContent='';fileButtons.clear();
+ function branch(parent,parts){
+  const path=parts.length?absolute(parts):project,open=expanded.has(path);
+  const button=document.createElement('button');button.title=path;
+  button.className=parts.length?'folder':'projectRoot';button.setAttribute('aria-expanded',String(open));
+  button.appendChild(icon(open?'open':'closed','arrow'));
+  if(parts.length)button.appendChild(icon('folder','folderIcon'));
+  button.appendChild(label(path.split('/').pop()||'/'));parent.appendChild(button);
+  button.onclick=()=>run(async()=>{
+   if(open){expanded.delete(path);await visit(parts.slice(0,-1))}
+   else{await visit(parts,true);expanded.add(path)}
+   drawTree();
+  });
+  if(!open)return;
+  const group=document.createElement('div');if(parts.length)group.className='branch';parent.appendChild(group);
+  const entries=folders.get(path)||[];
+  if(!entries.length)group.appendChild(label('No source files','empty'));
+  for(const entry of entries){
+   const name=entry.slice(1),child=parts.concat(name);
+   if(entry[0]==='d'){branch(group,child);continue}
+   const full=absolute(child),ext=name.split('.').pop();
+   const type=ext==='tex'?'tex':ext==='bib'?'bib':['sty','cls','bst'].includes(ext)?'style':'txt';
+   const file=document.createElement('button');file.title=full;
+   file.className='doc '+type+(current===full?' selected':'');
+   file.appendChild(icon(type));file.appendChild(label(name));
+   if(full===main)file.appendChild(label('MAIN','badge'));
+   file.onclick=()=>run(async()=>{
+    if(current===full){src.focus();return}
+    if(src.value!==saved)throw Error('Save your edits before changing files.');
+    await visit(parts);await openFile('open',name);
+   });
+   group.appendChild(file);fileButtons.set(full,file);
+  }
+ }
+ branch(tree,[]);tree.scrollTop=scroll;
+ $('add').title='New file in '+(directory[directory.length-1]||project.split('/').pop()||'/');
+}
+$('fold').onclick=()=>run(async()=>{await visit([]);expanded.clear();expanded.add(project);drawTree()});
+$('reload').onclick=()=>run(async()=>{
+ const previous=directory.slice();await visit([],true);
+ async function refresh(parts){
+  for(const entry of folders.get(parts.length?absolute(parts):project)||[]){
+   if(entry[0]!=='d')continue;
+   const child=parts.concat(entry.slice(1));
+   if(expanded.has(absolute(child))){await visit(child,true);await refresh(child)}
+  }
+ }
+ try{await refresh([]);await visit(previous)}finally{drawTree()}
+});
+$('add').onclick=()=>run(()=>{
+ destination=directory.slice();$('where').textContent='New file in '+(destination.slice(-1)[0]||project.split('/').pop()||'/');
+ $('creator').style.display='block';$('new').focus();
+});
+function closeNew(){$('creator').style.display='none';$('new').value=''}
+$('new').onkeydown=e=>{
+ if(e.key==='Escape'){closeNew();return}
+ if(e.key!=='Enter')return;
+ const name=$('new').value,parts=destination;
+ run(async()=>{
+  await visit(parts);await openFile('new',name);closeNew();
+  expanded.add(project);for(let i=1;i<=parts.length;i++)expanded.add(absolute(parts.slice(0,i)));
+  listing(await api('list'));drawTree();src.focus();
+ });
+};
+function setMain(value){listing(value);drawTree()}
 async function openFile(op,name){
  if(src.value!==saved)throw Error('Save your edits before changing files.');
  clearTimeout(timer);src.disabled=true;try{const file=await api(op,name);if(!file)return;
+ const old=fileButtons.get(current);if(old)old.classList.remove('selected');
  const split=file.indexOf('\n');current=file.slice(0,split);$('file').textContent=current.split('/').pop();
  src.value=file.slice(split+1);saved=src.value;pane.scrollTop=0;pane.scrollLeft=0;refreshCode();$('dirty').textContent='';statusText(current);
+ const active=fileButtons.get(current);if(active)active.classList.add('selected');
  }finally{src.disabled=!current}
 }
 async function save(){if(!current)throw Error('Open a document first');const text=src.value;if(saved!==text){await api('save',text);saved=text;markDirty()}statusText('Saved '+current)}
@@ -389,7 +528,7 @@ function schedule(){
 }
 async function compile(manual){
  clearTimeout(timer);
- if(manual){await save();if(!main)listing(await api('main'));setLive(true)}
+ if(manual){await save();if(!main)setMain(await api('main'));setLive(true)}
  const text=sourceText,seq=changes;
  if(!manual&&text!==saved&&ratios.length&&socket&&socket.readyState===1){
   try{await nudge(text,seq);return}catch(e){pending=null;refreshPDF();if(seq!==changes)return}
@@ -401,12 +540,11 @@ async function compile(manual){
 $('live').onclick=()=>run(async()=>{
  if(live){setLive(false);statusText('Live preview paused');return}
  if(!current)throw Error('Open a document first');
- if(!main)listing(await api('main'));
+ if(!main)setMain(await api('main'));
  setLive(true);await compile(false);
 });
-$('new').onkeydown=e=>{if(e.key==='Enter')run(async()=>{await openFile('new',$('new').value);$('new').value='';listing(await api('list'))})};
 $('main').onclick=()=>run(async()=>{
- listing(await api('main'));setLive(false);paperWidths=[];ratios=[];offsets=[];shown.clear();sheets.textContent='';sheets.style.height='0px';
+ setMain(await api('main'));setLive(false);paperWidths=[];ratios=[];offsets=[];shown.clear();sheets.textContent='';sheets.style.height='0px';
  $('counter').textContent='';$('note').style.display='block';statusText('Main file set');
 });
 $('save').onclick=()=>run(async()=>{
@@ -422,5 +560,5 @@ src.oninput=e=>{
 };
 document.addEventListener('keydown',e=>{if(e.ctrlKey&&(e.key==='s'||e.key==='Enter')){e.preventDefault();$(e.key==='s'?'save':'build').onclick()}});
 window.addEventListener('beforeunload',e=>{if(src.value!==saved){e.preventDefault();e.returnValue=''}});
-run(async()=>{listing(await api('list'));await openFile('start','')});
+run(async()=>{listing(await api('list'));drawTree();await openFile('start','')});
 </script></body></html>
