@@ -65,6 +65,45 @@ fn extract_runtime() -> Result<()> {
 struct Compiler {
     child: Child,
     output: BufReader<ChildStdout>,
+    buffered: Option<String>,
+}
+impl Compiler {
+    fn reply(&mut self, prefix: &str) -> Result<String> {
+        loop {
+            let mut line = String::new();
+            if self.output.read_line(&mut line)? == 0 {
+                return Err(err(
+                    "Compiler exited. Check the TeX installation or network.",
+                ));
+            }
+            if line.starts_with("error ") {
+                return Err(err(line.trim()));
+            }
+            if line.starts_with(prefix) {
+                return Ok(line);
+            }
+        }
+    }
+
+    // Only one file can be dirty. Never replay an old overlay after a save,
+    // a file switch or an undo back to the original disk contents.
+    fn rebuild(&mut self, overlay: Option<(&str, &str)>) -> Result<String> {
+        if let Some(old) = self.buffered.take() {
+            if overlay.map(|(name, _)| name) != Some(old.as_str()) {
+                writeln!(self.child.stdin.as_mut().unwrap(), "drop {old}")?;
+                self.reply("drop file=")?;
+            }
+        }
+        if let Some((name, text)) = overlay {
+            let input = self.child.stdin.as_mut().unwrap();
+            writeln!(input, "put {name} {}", text.len())?;
+            input.write_all(text.as_bytes())?;
+            self.reply("put length=")?;
+            self.buffered = Some(name.to_owned());
+        }
+        writeln!(self.child.stdin.as_mut().unwrap(), "build")?;
+        self.reply("build status=")
+    }
 }
 impl Drop for Compiler {
     fn drop(&mut self) {
@@ -135,7 +174,7 @@ impl App {
         rows.extend(files);
         Ok(rows.join("\n"))
     }
-    fn build(&mut self) -> Result<String> {
+    fn build(&mut self, live: Option<&str>) -> Result<String> {
         let p = self
             .main
             .as_ref()
@@ -144,9 +183,26 @@ impl App {
             return Err(err("Main file moved"));
         }
         let now = Instant::now();
-        let mut c = if let Some(mut c) = self.compiler.take() {
-            writeln!(c.child.stdin.as_mut().unwrap(), "build")?;
-            c
+        let overlay = if let Some(text) = live {
+            let (path, _) = self.open.as_ref().ok_or(err("No file open"))?;
+            let name = path
+                .strip_prefix(p.parent().unwrap())
+                .ok()
+                .and_then(Path::to_str)
+                .ok_or(err(
+                    "Live preview requires a file inside the main document folder",
+                ))?;
+            if name.len() > 200 || name.bytes().any(|b| b <= 32 || b == 127) {
+                return Err(err("Live preview requires short file names without spaces"));
+            }
+            Some((name, text))
+        } else {
+            None
+        };
+        let status = if let Some(mut c) = self.compiler.take() {
+            let status = c.rebuild(overlay)?;
+            self.compiler = Some(c);
+            status
         } else {
             let mut child = Command::new(self.bin.join("nutex"))
                 .current_dir(p.parent().unwrap())
@@ -156,30 +212,43 @@ impl App {
                 .stdout(Stdio::piped())
                 .spawn()?;
             let output = BufReader::new(child.stdout.take().unwrap());
-            Compiler { child, output }
+            let mut c = Compiler {
+                child,
+                output,
+                buffered: None,
+            };
+            let mut status = c.reply("build status=")?;
+            if overlay.is_some() {
+                status = c.rebuild(overlay)?;
+            }
+            self.compiler = Some(c);
+            status
         };
-        loop {
-            let mut line = String::new();
-            if c.output.read_line(&mut line)? == 0 {
-                return Err(err(
-                    "Compiler exited. Check the TeX installation or network.",
-                ));
-            }
-            if line.starts_with("build status=") {
-                self.compiler = Some(c);
-                if line.starts_with("build status=0 committed=1") {
-                    return Ok(format!(
-                        "Built in {:.1} ms",
-                        now.elapsed().as_secs_f64() * 1000.
-                    ));
-                }
-                let log = fs::read_to_string(p.with_extension("log.failed")).unwrap_or_default();
-                return Err(err(log
-                    .lines()
-                    .find(|l| l.starts_with('!'))
-                    .unwrap_or("Build failed; see .log.failed")));
-            }
+        if !status.starts_with("build status=0 committed=1") {
+            let log = fs::read_to_string(p.with_extension("log.failed")).unwrap_or_default();
+            return Err(err(log
+                .lines()
+                .find(|l| l.starts_with('!'))
+                .unwrap_or("Build failed; see .log.failed")));
         }
+        let ms = now.elapsed().as_secs_f64() * 1000.;
+        let pdf = p.with_extension("pdf");
+        if pdf.is_symlink() || !pdf.is_file() {
+            return Err(err("No PDF available"));
+        }
+        let sizes = Command::new(self.bin.join("preview"))
+            .arg(pdf)
+            .arg("sizes")
+            .output()?;
+        if !sizes.status.success() {
+            return Err(err(
+                "Cannot read PDF page sizes. Check Poppler installation.",
+            ));
+        }
+        Ok(format!(
+            "Built in {ms:.1} ms\n{}",
+            String::from_utf8_lossy(&sizes.stdout)
+        ))
     }
     fn action(&mut self, op: &str, data: &str) -> Result<String> {
         match op {
@@ -251,7 +320,8 @@ impl App {
                 }
                 Ok("Saved".into())
             }
-            "build" => self.build(),
+            "build" => self.build(None),
+            "live" => self.build(Some(data)),
             _ => Err(err("Unknown action")),
         }
     }

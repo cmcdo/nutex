@@ -1,21 +1,26 @@
 <!doctype html><html><head><meta charset="utf-8"><title>NuTeX Studio</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#161b23;color:#dce1e9;font:14px sans-serif}header,footer,.bar{display:flex;align-items:center;gap:10px;padding:0 14px}header{height:56px;background:#1d2530;border-bottom:1px solid #384352}strong{font: bold 23px serif;color:#97e6d3;margin-right:14px}button,input{font:inherit;border:1px solid #415063;border-radius:5px;color:inherit;background:#273343;padding:7px 11px;cursor:pointer}button:hover{background:#354761}#build{background:#98e5cd;color:#15342d;border:0;font-weight:bold}main{display:flex;height:calc(100vh - 90px)}aside{width:20%;padding:15px 10px;overflow:auto;background:#1c232e}section{width:41%;min-width:0;border-left:1px solid #354150}article{width:39%;min-width:0;background:#333c49}.bar{height:46px;background:#222c39;overflow:hidden}#source{display:block;width:100%;height:calc(100% - 46px);padding:20px;font:15px/1.6 monospace;color:#e0e7ef;background:#151b24;border:none;outline:none;resize:none;tab-size:4}#view{overflow:auto;height:calc(100% - 46px);padding:14px}img{display:block;width:100%;box-shadow:0 3px 15px #171923}footer{height:34px;font-size:13px;background:#203339;color:#a2e6d4}#title,#root,#file,#status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}#root{margin:12px 0;font:12px monospace;color:#a2b8ce}#files button{display:block;width:100%;text-align:left;margin:1px 0;border:none;background:transparent;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#files button:hover{background:#293949}.folder{color:#8cddd2}#new{width:100%;margin-top:10px}#page{width:60px}#note{padding:14px;color:#d2dce8}small{letter-spacing:2px;color:#a6b4c4}#save,#build{min-width:74px}
+*{box-sizing:border-box}body{margin:0;background:#161b23;color:#dce1e9;font:14px sans-serif}header,footer,.bar{display:flex;align-items:center;gap:10px;padding:0 14px}header{height:56px;background:#1d2530;border-bottom:1px solid #384352}strong{font: bold 23px serif;color:#97e6d3;margin-right:14px}button,input{font:inherit;border:1px solid #415063;border-radius:5px;color:inherit;background:#273343;padding:7px 11px;cursor:pointer}button:hover{background:#354761}#build{background:#98e5cd;color:#15342d;border:0;font-weight:bold}main{display:flex;height:calc(100vh - 90px)}aside{width:20%;padding:15px 10px;overflow:auto;background:#1c232e}section{width:41%;min-width:0;border-left:1px solid #354150}article{width:39%;min-width:0;background:#333c49}.bar{height:46px;background:#222c39;overflow:hidden}#source{display:block;width:100%;height:calc(100% - 46px);padding:20px;font:15px/1.6 monospace;color:#e0e7ef;background:#151b24;border:none;outline:none;resize:none;tab-size:4}#view{overflow:auto;height:calc(100% - 46px);padding:14px}img{display:block;width:100%;box-shadow:0 3px 15px #171923}footer{height:34px;font-size:13px;background:#203339;color:#a2e6d4}#title,#root,#file,#status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}#root{margin:12px 0;font:12px monospace;color:#a2b8ce}#files button{display:block;width:100%;text-align:left;margin:1px 0;border:none;background:transparent;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#files button:hover{background:#293949}.folder{color:#8cddd2}#new{width:100%;margin-top:10px}#sheets{position:relative;width:100%}.sheet{position:absolute;left:0;right:0;background:white;color:#253242}.sheet img{height:100%}#counter{flex:1;text-align:center}#live.active{color:#98e5cd;border-color:#58988a}#note{padding:14px;color:#d2dce8}small{letter-spacing:2px;color:#a6b4c4}#save,#build{min-width:74px}
 </style></head><body>
 <header><strong>NuTeX</strong><span id="title">Choose a main document</span><button id="main">Set main</button><button id="save">Save</button><button id="build">Build PDF</button></header>
 <main><aside><small>EXPLORER</small><div id="root"></div><div id="files"></div><input id="new" placeholder="New file + Enter"></aside>
 <section><div class="bar"><span id="file">Open a file to begin</span><span id="dirty"></span></div><textarea id="source" spellcheck="false" disabled></textarea></section>
-<article><div class="bar"><small>PREVIEW</small><button id="prev">−</button><input id="page" value="1"><button id="next">+</button></div><div id="view"><div id="note">Build a trusted document to preview it.</div><img id="pdf" alt=""></div></article></main>
+<article><div class="bar"><small>PREVIEW</small><span id="counter"></span><button id="live">Live off</button></div><div id="view"><div id="note">Build PDF or enable live preview for a trusted document.</div><div id="sheets"></div></div></article></main>
 <footer><span id="status">Ready</span>Ctrl+S save · Ctrl+Enter build</footer>
 <script>
 const $=id=>document.getElementById(id), src=$('source');
-let saved='', busy=false, revision=0, main='', current='';
+let saved='', main='', current='';
 function statusText(s){$('status').textContent=s}
 async function api(op,text=''){
  const response=await fetch(location.pathname+op,{method:'POST',body:text});
  const value=await response.text();if(!response.ok)throw Error(value);return value;
 }
-async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){statusText(e.message)}finally{busy=false}}
+// Serialize editor actions, including Save during a rebuild. Coalesce stale input.
+let queue=Promise.resolve();
+function run(fn){
+ queue=queue.then(fn).catch(e=>statusText(e.message));
+ return queue;
+}
 function listing(value){
  const rows=value.split('\n');$('root').textContent=rows.shift();$('root').title=$('root').textContent;
  main=rows.shift();$('title').textContent=main||'Open a .tex file and choose Set main';
@@ -25,19 +30,105 @@ function listing(value){
 }
 async function openFile(op,name){
  if(src.value!==saved)throw Error('Save your edits before changing files.');
- src.disabled=true;try{const file=await api(op,name);if(!file)return;
+ clearTimeout(timer);src.disabled=true;try{const file=await api(op,name);if(!file)return;
  const split=file.indexOf('\n');current=file.slice(0,split);$('file').textContent=current.split('/').pop();
  src.value=file.slice(split+1);saved=src.value;$('dirty').textContent='';statusText(current);
  }finally{src.disabled=!current}
 }
-async function save(){if(!current)throw Error('Open a document first');const text=src.value;if(saved!==text){await api('save',text);saved=text;src.oninput()}statusText('Saved '+current)}
-function preview(n){n=Math.max(1,parseInt(n,10)||1);$('page').value=n;$('note').textContent='';$('pdf').src=location.pathname+'page/'+n+'?v='+(++revision)}
-$('pdf').onerror=()=>{$('note').textContent='Page unavailable. Check the page number and Poppler installation.'};
-$('page').onchange=()=>preview($('page').value);$('prev').onclick=()=>preview(Number($('page').value)-1);$('next').onclick=()=>preview(Number($('page').value)+1);
+async function save(){if(!current)throw Error('Open a document first');const text=src.value;if(saved!==text){await api('save',text);saved=text;markDirty()}statusText('Saved '+current)}
+// Lay out all page sizes, but only keep bitmaps for the viewport and its neighbours.
+const view=$('view'), sheets=$('sheets');
+let ratios=[], offsets=[], width=0, revision=0;
+const shown=new Map();
+function firstPage(y){
+ let lo=0,hi=ratios.length;
+ while(lo+1<hi){const mid=Math.floor((lo+hi)/2);if(offsets[mid]<=y)lo=mid;else hi=mid}
+ return lo;
+}
+function drawPages(){
+ if(!ratios.length)return;
+ const top=view.scrollTop, first=firstPage(top), last=firstPage(top+view.clientHeight);
+ $('counter').textContent=(firstPage(top+view.clientHeight/2)+1)+' / '+ratios.length;
+ for(const [i,box] of shown){
+  if(i<first-1||i>last+1){box.remove();shown.delete(i)}
+ }
+ for(let i=Math.max(0,first-1);i<=Math.min(last+1,ratios.length-1);i++){
+  let box=shown.get(i);
+  if(!box){box=document.createElement('div');box.className='sheet';sheets.appendChild(box);shown.set(i,box)}
+  box.style.top=offsets[i]+'px';box.style.height=(offsets[i+1]-offsets[i]-14)+'px';
+  if(box.version===revision)continue;
+  box.version=revision;
+  const img=document.createElement('img'), version=revision;
+  img.alt='Page '+(i+1);
+  img.onload=()=>{if(box.version===version&&shown.get(i)===box){box.textContent='';box.appendChild(img)}};
+  img.onerror=()=>{if(box.version===version&&shown.get(i)===box)box.textContent='Page unavailable'};
+  img.src=location.pathname+'page/'+(i+1)+'?v='+version;
+ }
+}
+function layoutPages(){
+ if(!ratios.length)return;
+ const top=view.scrollTop;
+ let page=-1;
+ if(offsets.length>1){page=0;while(page+2<offsets.length&&offsets[page+1]<=top)page++}
+ page=Math.min(page,ratios.length-1);
+ const fraction=page<0?0:(top-offsets[page])/(offsets[page+1]-offsets[page]);
+ width=Math.max(1,view.clientWidth-28);offsets=[0];
+ for(const ratio of ratios)offsets.push(offsets[offsets.length-1]+Math.ceil(width*ratio)+14);
+ sheets.style.height=offsets[ratios.length]+'px';
+ if(page>=0)view.scrollTop=offsets[page]+Math.max(0,Math.min(1,fraction))*(offsets[page+1]-offsets[page]);
+ drawPages();
+}
+view.addEventListener('scroll',drawPages);
+window.addEventListener('resize',layoutPages);
+function showBuild(result){
+ const lines=result.trim().split('\n');statusText(lines.shift());
+ const sizes=lines.map(Number);
+ if(!sizes.length||sizes.some(x=>!Number.isFinite(x)||x<=0))throw Error('Invalid PDF page sizes');
+ $('note').style.display='none';revision++;
+ if(sizes.length===ratios.length&&sizes.every((x,i)=>x===ratios[i])&&width===view.clientWidth-28){drawPages();return}
+ // Preserve the page and relative position when the document reflows.
+ ratios=sizes;
+ layoutPages();
+}
+let live=false,timer=0,changes=0;
+function setLive(value){
+ live=value;clearTimeout(timer);$('live').textContent=value?'Live on':'Live off';
+ $('live').className=value?'active':'';
+}
+function schedule(){
+ clearTimeout(timer);
+ if(!live||!main||!current)return;
+ const seq=changes, file=current;
+ timer=setTimeout(()=>run(async()=>{
+  if(live&&seq===changes&&file===current)await compile(false);
+ }),160);
+}
+async function compile(manual){
+ clearTimeout(timer);
+ if(manual){await save();if(!main)listing(await api('main'));setLive(true)}
+ const text=src.value,seq=changes;
+ statusText('Building…');
+ const result=text===saved?await api('build'):await api('live',text);
+ if(seq===changes)showBuild(result);
+}
+$('live').onclick=()=>run(async()=>{
+ if(live){setLive(false);statusText('Live preview paused');return}
+ if(!current)throw Error('Open a document first');
+ if(!main)listing(await api('main'));
+ setLive(true);await compile(false);
+});
 $('new').onkeydown=e=>{if(e.key==='Enter')run(async()=>{await openFile('new',$('new').value);$('new').value='';listing(await api('list'))})};
-$('main').onclick=()=>run(async()=>{listing(await api('main'));$('page').value=1;$('pdf').removeAttribute('src');statusText('Main file set')});
-$('save').onclick=()=>run(save);$('build').onclick=()=>run(async()=>{await save();if(!main)listing(await api('main'));statusText('Building…');statusText(await api('build'));preview($('page').value)});
-src.oninput=()=>{$('dirty').textContent=src.value===saved?'':'● Unsaved'};
+$('main').onclick=()=>run(async()=>{
+ listing(await api('main'));setLive(false);ratios=[];offsets=[];shown.clear();sheets.textContent='';sheets.style.height='0px';
+ $('counter').textContent='';$('note').style.display='block';statusText('Main file set');
+});
+$('save').onclick=()=>run(async()=>{
+ await save();
+ if(live)await compile(false);
+});
+$('build').onclick=()=>run(()=>compile(true));
+function markDirty(){$('dirty').textContent=src.value===saved?'':'● Unsaved'}
+src.oninput=()=>{changes++;markDirty();schedule()};
 document.addEventListener('keydown',e=>{if(e.ctrlKey&&(e.key==='s'||e.key==='Enter')){e.preventDefault();$(e.key==='s'?'save':'build').onclick()}});
 window.addEventListener('beforeunload',e=>{if(src.value!==saved){e.preventDefault();e.returnValue=''}});
 run(async()=>{listing(await api('list'));await openFile('start','')});

@@ -2,6 +2,7 @@
 #include <poppler.h>
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 #include <stdlib.h>
 
 static cairo_status_t send_png(void *out, const unsigned char *data, unsigned n) {
@@ -23,6 +24,25 @@ int main(int argc, char **argv) {
     g_free(uri);
     if (!doc) {
         return 1;
+    }
+    /* The viewer needs the aspect ratios, not a bitmap of every page. */
+    if (strcmp(argv[2], "sizes") == 0) {
+        int count = poppler_document_get_n_pages(doc);
+        for (int i = 0; i < count; ++i) {
+            PopplerPage *page = poppler_document_get_page(doc, i);
+            if (!page) {
+                return 1;
+            }
+            double w, h;
+            poppler_page_get_size(page, &w, &h);
+            g_object_unref(page);
+            if (!isfinite(w) || !isfinite(h) || w < 1 || h < 1) {
+                return 1;
+            }
+            printf("%.8g\n", h / w);
+        }
+        g_object_unref(doc);
+        return count <= 0 || fflush(stdout) != 0;
     }
     int n = atoi(argv[2]);
     if (n < 1 || n > poppler_document_get_n_pages(doc)) {
