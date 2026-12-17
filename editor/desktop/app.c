@@ -263,7 +263,7 @@ struct View {
     unsigned first, last;
     bool glyph[32], keep, success, marked;
     unsigned pixels, base;
-    unsigned line, column, target, x, y, size;
+    unsigned line, column, target, x, y, size, underline;
     bool cancel;
 };
 static void nudge(struct View *v, char kind, unsigned id);
@@ -357,8 +357,8 @@ static bool locate(const char *name, struct View *v, bool before) {
         !(x >= 0 && x < 1000000 && y >= 0 && y < 1000000)) {
         return g_str_has_prefix(answer, "sync ") || g_str_has_prefix(answer, "error sync");
     }
-    // x/y bound the glyph, not the insertion point. Older sync replies
-    // only supply a box, so estimate a normal text baseline.
+    // Math and other runs without a glyph column have a bounding box.
+    unsigned underline = 0;
     double caret, base, size;
     if (sscanf(answer, "sync page=%*u x=%*f y=%*f w=%*f h=%*f col=%*u caret=%lf base=%lf size=%lf",
                &caret, &base, &size) == 3 && caret >= 0 && caret < 1000000 &&
@@ -366,17 +366,24 @@ static bool locate(const char *name, struct View *v, bool before) {
         x = caret;
         y = base;
     } else {
-        size = 10;
-        y += 8;
+        double width, height;
+        if (sscanf(answer, "sync page=%*u x=%*f y=%*f w=%lf h=%lf", &width, &height) != 2 ||
+            !(width > 0 && width < 1000000 && height >= 0 && height < 1000000)) {
+            return true;
+        }
+        size = 0;
+        y += height;
+        underline = width * 100 + .5;
     }
     unsigned left = x * 100 + .5, top = y * 100 + .5, em = size * 100 + .5;
-    if (v->target == page && v->x == left && v->y == top && v->size == em) {
+    if (v->target == page && v->x == left && v->y == top && v->size == em && v->underline == underline) {
         return true;
     }
     v->target = page;
     v->x = left;
     v->y = top;
     v->size = em;
+    v->underline = underline;
     if (!v->first) {
         return true; // Read-only caret query, no live frame.
     }
@@ -394,6 +401,7 @@ static bool locate(const char *name, struct View *v, bool before) {
     word(msg, v->first);
     word(msg, v->last);
     word(msg, em);
+    word(msg, underline);
     frame(msg);
     return true;
 }
@@ -704,7 +712,92 @@ static const char *reverse_sync(const char *data, GString *out) {
     return NULL;
 }
 
+// A second app window shares this launcher and its compiler, not the source
+// buffer. Only the editor opens files, builds, and handles reverse jumps.
+static pid_t viewer;
+static char *viewer_url, *preview_state, *jump;
+
+static bool viewer_open(void) {
+    if (viewer && waitpid(viewer, NULL, WNOHANG) == viewer) {
+        viewer = 0;
+    }
+    return viewer != 0;
+}
+
+static void dock(void) {
+    if (viewer_open()) {
+        kill(viewer, SIGTERM);
+        finish(viewer);
+        viewer = 0;
+    }
+    g_clear_pointer(&preview_state, g_free);
+    g_clear_pointer(&jump, g_free);
+}
+
+static const char *preferences(const char *data, GString *out) {
+    g_autofree char *dir = g_build_filename(g_get_user_config_dir(), "nutex-editor", NULL);
+    g_autofree char *path = g_build_filename(dir, "settings", NULL);
+    g_autofree char *saved_settings = *data ? NULL : text_file(path);
+    const char *value = *data ? data : saved_settings;
+    unsigned theme, vim, split;
+    char extra;
+    if (!value || sscanf(value, "%1u %1u %2u %c", &theme, &vim, &split, &extra) != 3 ||
+        theme > 2 || vim > 1 || split < 20 || split > 80) {
+        return *data ? "Invalid settings" : NULL;
+    }
+    g_string_printf(out, "%u %u %u", theme, vim, split);
+    if (*data && (g_mkdir_with_parents(dir, 0700) ||
+                  !g_file_set_contents_full(path, out->str, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL))) {
+        return "Cannot save settings";
+    }
+    return NULL;
+}
+
 static const char *action(char *op, const char *data, GString *out, const char **mime) {
+    if (eq(op, "settings")) {
+        return preferences(data, out);
+    }
+    if (eq(op, "detach")) {
+        if (!viewer_open()) {
+            dock();
+            g_autofree char *exe = g_build_filename(runtime, "browser", NULL);
+            char *args[] = {exe, "--app", viewer_url, NULL};
+            if (!g_spawn_async(NULL, args, NULL, G_SPAWN_DO_NOT_REAP_CHILD, NULL, NULL, &viewer, NULL)) {
+                return "Cannot open PDF window";
+            }
+        }
+        return NULL;
+    }
+    if (eq(op, "dock")) {
+        dock();
+        return NULL;
+    }
+    if (eq(op, "publish")) {
+        if (!viewer_open()) {
+            g_string_append(out, "closed");
+        } else if (strlen(data) < 512) {
+            if (!preview_state || !eq(preview_state, data)) {
+                replace(&preview_state, data);
+            }
+            if (jump) {
+                g_string_append(out, jump);
+                g_clear_pointer(&jump, g_free);
+            }
+        }
+        return NULL;
+    }
+    if (eq(op, "preview")) {
+        if (preview_state && !eq(data, preview_state)) {
+            g_string_append(out, preview_state);
+        }
+        return NULL;
+    }
+    if (eq(op, "jump")) {
+        if (viewer_open() && strlen(data) < 64) {
+            replace(&jump, data);
+        }
+        return NULL;
+    }
     if (eq(op, "reverse")) {
         return reverse_sync(data, out);
     }
@@ -741,7 +834,7 @@ static const char *action(char *op, const char *data, GString *out, const char *
             return "Caret sync failed";
         }
         if (point.target) {
-            g_string_printf(out, "%u %u %u %u", point.target, point.x, point.y, point.size);
+            g_string_printf(out, "%u %u %u %u %u", point.target, point.x, point.y, point.size, point.underline);
         }
         return NULL;
     }
@@ -829,7 +922,7 @@ static const char *action(char *op, const char *data, GString *out, const char *
 }
 
 static const char *get(const char *op, GString *out, const char **mime) {
-    if (!*op) {
+    if (!*op || eq(op, "?viewer")) {
         *mime = "text/html; charset=utf-8";
         g_string_append_len(out, ui, ui_end - ui);
         return NULL;
@@ -978,6 +1071,8 @@ static void handle(int fd, const char *host, const char *prefix) {
 }
 
 static void cleanup(void) {
+    dock();
+    g_free(viewer_url);
     shutdown_compiler();
     for (size_t i = 0; i < G_N_ELEMENTS(helpers); i++) {
         g_autofree char *p = g_build_filename(runtime, helpers[i].name, NULL);
@@ -1033,6 +1128,7 @@ static int run(void) {
     g_autofree char *host = g_strdup_printf("127.0.0.1:%u", ntohs(addr.sin_port));
     g_autofree char *url = g_strconcat("http://", host, prefix, NULL);
     g_autofree char *exe = g_build_filename(runtime, "browser", NULL);
+    viewer_url = g_strconcat(url, "?viewer", NULL);
     char *args[] = {exe, "--app", url, NULL};
     pid_t pid;
     if (!g_spawn_async(NULL, args, NULL, G_SPAWN_DO_NOT_REAP_CHILD, NULL, NULL, &pid, NULL)) {

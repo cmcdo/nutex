@@ -3,6 +3,7 @@
 set -eu
 work=$(mktemp -d "${TMPDIR:-/tmp}/nutex-desktop.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
+export XDG_CONFIG_HOME="$work/config"
 export CHECK_LIVE="$PWD/check_live.py"
 export PROJECT="$work/project"
 mkdir "$PROJECT" "$PROJECT/chapters"
@@ -25,6 +26,9 @@ reject() {
     test "$code" = 400
 }
 curl --noproxy '*' -fsS "$url" | grep 'class FontCache' > /dev/null
+post settings '2 1 61' | grep -qx '2 1 61'
+post settings '' | grep -qx '2 1 61'
+reject settings '4 0 91'
 reject dir ..
 post dir chapters | grep -q 'fintro.tex'
 reject open link.tex
@@ -35,11 +39,15 @@ post live 'Text \undefinedXYZ.' | grep -q 'Draft: undefined command'
 post draft off
 post build '' | grep -q '^Built in '
 cp main.pdf before.pdf
-post caret '1 3' | grep -Eq '^1 [0-9]+ [0-9]+ [1-9][0-9]*$'
+post caret '1 3' | grep -Eq '^1 [0-9]+ [0-9]+ [1-9][0-9]* 0$'
 test "$(post caret '1 8' | cut -d' ' -f2)" -gt "$(post caret '1 7' | cut -d' ' -f2)"
 reject reverse '0 0 0'
 post reverse '1 15000 13200' | grep -qx 'chapters/intro.tex'
 cmp before.pdf main.pdf
+post live '\[
+\int_0^1
+\]' | grep -q '^Built in '
+post caret '2 4' | grep -Eq '^1 [0-9]+ [0-9]+ 0 [1-9][0-9]*$'
 post 'live?first=1&last=1' 'Unsaved edit.' > stream
 grep -aq NUGP stream
 curl --noproxy '*' -fsS "${url}font/2/1" > font
