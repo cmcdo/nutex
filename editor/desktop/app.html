@@ -466,11 +466,27 @@ async function save(){if(!current)throw Error('Open a document first');const tex
 const view=$('view'), sheets=$('sheets');
 let ratios=[], offsets=[], width=0, revision=0, zoom=1;
 function targetWidth(){return Math.max(1,Math.round((view.clientWidth-28)*zoom))}
-$('zoom').onclick=()=>{
- zoom=zoom===1?1.25:zoom===1.25?1.5:zoom===1.5?2:1;
+const scales=[1,1.25,1.5,2,2.5,3,4];
+function setZoom(value){
+ zoom=value;
  $('scale').textContent=zoom===1?'Fit':(zoom*100)+'%';
  layoutPages();
-};
+}
+$('zoom').onclick=()=>setZoom(zoom>=2?1:scales[scales.indexOf(zoom)+1]);
+view.addEventListener('wheel',e=>{
+ if(!e.ctrlKey||!e.deltaY||!ratios.length||!e.cancelable)return;
+ e.preventDefault();
+ const next=scales[scales.indexOf(zoom)+(e.deltaY<0?1:-1)];
+ if(!next)return;
+ // Anchor in page coordinates: the gaps between sheets do not scale.
+ const rect=sheets.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;
+ const page=firstPage(y),u=x/width,v=(y-offsets[page])/width;
+ setZoom(next);
+ const after=sheets.getBoundingClientRect();
+ view.scrollLeft+=after.left+u*width-e.clientX;
+ view.scrollTop+=after.top+offsets[page]+v*width-e.clientY;
+ drawPages();
+},{passive:false});
 const shown=new Map();
 function firstPage(y){
  let lo=0,hi=ratios.length;
