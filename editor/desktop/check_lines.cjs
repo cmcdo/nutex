@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const html = require('node:fs').readFileSync(__dirname + '/app.html', 'utf8');
 const src = {style: {}}, area = {width: 400, height: 490};
-const gutter = 56, inset = 20, lineStep = 24;
+const gutter = 56, inset = 20, lineStep = 24, advance = 9.03;
 const painted = new Map();
 let rows = [], starts = [], activeLine = 0, sourceText = '';
 function highlight() {

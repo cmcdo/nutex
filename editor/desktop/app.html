@@ -177,7 +177,8 @@ let saved='', main='', current='';
 // A transparent textarea owns input, selection and the caret. Paint only
 // the visible source lines, with the same fixed line step and no soft wraps.
 const pane=$('code'), ink=$('ink');
-const lineStep=24, inset=20, gutter=56;
+const inset=20,gutter=56;
+let fontSize=15,lineStep=24,advance=9.03;
 let activeLine=-1;
 let rows=[],starts=[],firstRow=-1,lastRow=-1,sourceText='';
 const painted=new Map();
@@ -254,6 +255,7 @@ function updateRow(i){
  node.plain=node.firstChild&&node.firstChild.nodeType===3&&node.firstChild===node.lastChild;
  node.number=label(String(i+1),i===activeLine?'lineNo here':'lineNo');
  node.appendChild(node.number);
+ node.style.height=lineStep+'px';node.number.style.lineHeight=lineStep+'px';
  node.style.top=i*lineStep+'px';
  if(old)old.remove();
  painted.set(i,node);ink.appendChild(node);
@@ -273,7 +275,7 @@ function shiftSuffix(i,delta){
  gapRow=i;gapSize+=delta;
 }
 function sizeCode(area){
- const width=Math.max(area.width,gutter+inset+Math.ceil(longest*9.1)+16)+'px';
+ const width=Math.max(area.width,gutter+inset+Math.ceil(longest*(advance+.07))+16)+'px';
  const height=Math.max(area.height,2*inset+rows.length*lineStep)+'px';
  if(src.style.width!==width)src.style.width=width;
  if(src.style.height!==height)src.style.height=height;
@@ -351,7 +353,7 @@ function followCaret(typing=false,area=measurePane()){
  const top=inset+row*lineStep;
  if(top<area.top)pane.scrollTop=Math.max(0,top-inset);
  else if(top+lineStep>area.top+area.height)pane.scrollTop=top+lineStep+inset-area.height;
- const x=gutter+column*9.03;
+ const x=gutter+column*advance;
  if(typing&&rows.length>300&&src.selectionStart===src.selectionEnd&&/^[ -~]*$/.test(rows[row].slice(0,column))){
   clearTimeout(caretTimer);
   blink.style.left=Math.floor(x)+'px';blink.style.top=(top+3)+'px';
@@ -394,6 +396,27 @@ src.addEventListener('keydown',e=>{
  }
  if(e.ctrlKey||e.altKey||e.metaKey||(e.key.length!==1&&e.key!=='Backspace'&&e.key!=='Delete'))nativeCaret();
 });
+// Scale the native input and syntax overlay together, not the workbench.
+pane.addEventListener('wheel',e=>{
+ if(!e.ctrlKey||!e.deltaY||!e.cancelable)return;
+ e.preventDefault();
+ const next=Math.max(10,Math.min(32,fontSize+(e.deltaY<0?1:-1)));
+ if(next===fontSize)return;
+ nativeCaret();
+ const area=measurePane(),rect=pane.getBoundingClientRect();
+ const x=e.clientX-rect.left-gutter,y=e.clientY-rect.top-inset;
+ const row=(area.top+y)/lineStep,col=(area.left+x)/advance;
+ fontSize=next;lineStep=Math.round(next*1.6);advance=next*.602;
+ for(const layer of [src,ink]){
+  layer.style.fontSize=next+'px';layer.style.lineHeight=lineStep+'px';
+ }
+ blink.style.height=(lineStep-6)+'px';
+ sizeCode(area);
+ pane.scrollTop=Math.max(0,row*lineStep-y);
+ pane.scrollLeft=Math.max(0,col*advance-x);
+ for(const node of painted.values())node.remove();
+ painted.clear();highlight(true);
+},{passive:false});
 pane.addEventListener('scroll',()=>highlight());
 window.addEventListener('resize',()=>refreshCode());
 src.addEventListener('keyup',e=>{if(/^(Arrow|Home|End|Page)/.test(e.key))followCaret()});
