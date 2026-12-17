@@ -669,7 +669,45 @@ static void live_request(void) {
     frame(msg);
 }
 
+// Resolve a preview click against the resident compiler's committed pages.
+// Return a project-relative name; the normal directory/open checks still apply.
+static const char *reverse_sync(const char *data, GString *out) {
+    unsigned page, x, y;
+    char extra;
+    if (sscanf(data, "%5u %9u %9u %c", &page, &x, &y, &extra) != 3 || !page || page > 65535 ||
+        x >= 100000000 || y >= 100000000) {
+        return "Invalid page position";
+    }
+    if (!compiler.pid || !document) {
+        return "Build the PDF first";
+    }
+    char answer[sizeof compiler.buffer + 1];
+    if (fprintf(compiler.in, "sync page %u %u.%02u %u.%02u\n", page, x / 100, x % 100, y / 100, y % 100) < 0 ||
+        fflush(compiler.in) || !next_line(answer, NULL, false)) {
+        shutdown_compiler();
+        return "Source lookup failed";
+    }
+    unsigned line, column = 0;
+    char *name = strstr(answer, " file=");
+    if (!name || sscanf(answer, "sync line=%9u col=%9u", &line, &column) < 1 || !line) {
+        return "No source location here";
+    }
+    name += 6;
+    name[strcspn(name, "\r\n")] = 0;
+    g_autofree char *dir = g_path_get_dirname(document);
+    g_autofree char *path = g_canonicalize_filename(name, dir);
+    g_autofree char *prefix = g_build_filename(root, "/", NULL);
+    if (!g_str_has_prefix(path, prefix) || !clean(path) || !source(path) || !regular(path) || !unchanged(path)) {
+        return "Not a project source file";
+    }
+    g_string_printf(out, "%u %u\n%s", line, column, path + strlen(prefix));
+    return NULL;
+}
+
 static const char *action(char *op, const char *data, GString *out, const char **mime) {
+    if (eq(op, "reverse")) {
+        return reverse_sync(data, out);
+    }
     if (eq(op, "draft")) {
         if (!eq(data, "on") && !eq(data, "off")) {
             return "Expected on or off";

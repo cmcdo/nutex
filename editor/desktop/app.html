@@ -667,17 +667,23 @@ function metrics(lines){
 }
 // A separate overlay survives canvas/PNG swaps and never enters the PDF.
 const pdfCaret=document.createElement('div');pdfCaret.id='pdfCaret';
-let caretPoint=null,lookupTimer=0,lookupId=0;
+let caretPoint=null,lookupTimer=0,lookupId=0,blinkTimer=0;
+function blinkPDF(){
+ pdfCaret.style.opacity=pdfCaret.style.opacity==='0'?'1':'0';
+ blinkTimer=setTimeout(blinkPDF,530);
+}
 function markPDF(point){
+ clearTimeout(blinkTimer);
  caretPoint=point;
  if(!point||!paperWidths[point.page-1]){pdfCaret.remove();return}
- const scale=width/paperWidths[point.page-1],h=Math.max(10,Math.round(point.size*scale));
+ const scale=width/paperWidths[point.page-1],h=Math.max(7,Math.round(point.size*scale));
+ pdfCaret.style.opacity='1';blinkTimer=setTimeout(blinkPDF,530);
  pdfCaret.style.left=Math.round(point.x*scale)+'px';
  pdfCaret.style.top=Math.round(offsets[point.page-1]+point.y*scale-h*.8)+'px';
  pdfCaret.style.height=h+'px';
  if(!pdfCaret.parentNode)sheets.appendChild(pdfCaret);
 }
-function queryCaret(){
+function queryCaret(follow=true){
  clearTimeout(lookupTimer);
  const id=++lookupId;
  if(!ratios.length)return;
@@ -689,11 +695,48 @@ function queryCaret(){
   if(!reply){markPDF(null);return}
   const [page,x,y,size]=reply.split(' ').map(Number);
   const point={page,x:x/100,y:y/100,size:size/100};
-  if(unchangedView(at))reveal(point);else markPDF(point);
+  if(follow&&unchangedView(at))reveal(point);else markPDF(point);
  }),35);
 }
 src.addEventListener('click',queryCaret);
 src.addEventListener('keyup',e=>{if(/^(Arrow|Home|End|Page)/.test(e.key))queryCaret()});
+// Reverse sync reports UTF-8 byte offsets. Textarea selections count UTF-16.
+function sourceColumn(line,bytes){
+ let units=0;
+ for(const ch of line){
+  const cp=ch.codePointAt(0);
+  bytes-=cp<128?1:cp<2048?2:cp<65536?3:4;
+  if(bytes<0)break;
+  units+=ch.length;
+ }
+ return units;
+}
+sheets.addEventListener('click',e=>{
+ if(!ratios.length||e.button!==0)return;
+ const rect=sheets.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;
+ const i=firstPage(y),dy=y-offsets[i];
+ if(x<0||x>width||dy<0||dy>=offsets[i+1]-offsets[i]-14)return;
+ const scale=100*paperWidths[i]/width,id=++lookupId;
+ run(async()=>{
+  if(id!==lookupId)return;
+  const reply=await api('reverse',(i+1)+' '+Math.round(x*scale)+' '+Math.round(dy*scale));
+  if(id!==lookupId)return;
+  const [position,path]=reply.split('\n'),parts=path.split('/');
+  if(absolute(parts)!==current){
+   if(src.value!==saved)throw Error('Save your edits before opening '+path);
+   const name=parts.pop();
+   await visit(parts);await openFile('open',name);
+   expanded.add(project);
+   for(let j=1;j<=parts.length;j++)expanded.add(absolute(parts.slice(0,j)));
+   drawTree();
+  }
+  const [line,bytes]=position.split(' ').map(Number),row=line-1;
+  if(row>=rows.length)throw Error('Source changed; rebuild the PDF');
+  const pos=lineStart(row)+sourceColumn(rows[row],bytes);
+  nativeCaret();src.focus();src.setSelectionRange(pos,pos);
+  followCaret();highlight();queryCaret(false);
+ });
+});
 // Only move if the edited point is outside the viewport. Keep manual scroll
 // and zoom stable when the user can already see it.
 function reveal(point){
@@ -784,7 +827,7 @@ function receiveNudge(bytes){
     const pixels=new Uint8ClampedArray(bytes,29);
     canvas.getContext('2d').putImageData(new ImageData(pixels,w,end-first),0,first);
    }
-   if(canvas!==box.raster){box.textContent='';box.appendChild(canvas)}
+   if(canvas!==box.raster){swapSurface(box,canvas)}
    box.raster=canvas;box.serial=serial;box.canvas=null;box.previous=null;
   }
  }catch(e){job.missed=true;console.warn('Nudge fallback:',e.message)}
@@ -807,6 +850,11 @@ async function nudge(text,seq){
  const first=firstPage(Math.max(0,view.scrollTop-120))+1,last=Math.min(first+31,firstPage(view.scrollTop+view.clientHeight+120)+1);
  const {row,column}=cursor();
  const byteColumn=new TextEncoder().encode(rows[row].slice(0,column)).length;
+ // Retained neighbours are reusable across scrolls, not across edits
+ // outside the range covered by the live compiler request.
+ for(const [i,cached] of shown){
+  if(i+1<first||i+1>last){cached.version=undefined;glyphPages.delete(i+1)}
+ }
  const box=shown.get(first-1);
  const pixels=box&&box.pixels||previewPixels(),base=box&&box.serial||0;
  clearTimeout(sizeTimer);
@@ -871,11 +919,16 @@ function paintGlyphs(box,page,pixels){
    if(drawn.error)throw Error(drawn.error);
    boxes=prepare(page,fonts).boxes;
   }
-  if(canvas!==box.firstChild){box.textContent='';box.appendChild(canvas);box.canvas=canvas}
+  if(canvas!==box.firstChild){swapSurface(box,canvas);box.canvas=canvas}
   box.raster=null;box.serial=0;box.previous={page,pxPerSp,boxes};box.epoch=epoch;
   box.title='NuTeX glyph preview';
   return true;
  }catch(e){box.canvas=null;box.previous=null;console.warn('Glyph fallback:',e.message);return false}
+}
+// Keep the existing surface attached until its replacement is ready.
+function swapSurface(box,node){
+ if(box.firstChild)box.replaceChild(node,box.firstChild);
+ else box.appendChild(node);
 }
 function previewPixels(){return Math.min(3072,Math.max(64,Math.round(width*(window.devicePixelRatio||1))))}
 function drawPages(){
@@ -886,7 +939,7 @@ function drawPages(){
  const counter=(firstPage(top+view.clientHeight/2)+1)+' / '+ratios.length;
  if($('counter').textContent!==counter)$('counter').textContent=counter;
  for(const [i,box] of shown){
-  if(i<first||i>last||i>=ratios.length){box.remove();shown.delete(i);glyphPages.delete(i+1)}
+  if(i<first-1||i>last+1||i>=ratios.length){box.remove();shown.delete(i);glyphPages.delete(i+1)}
  }
  for(let i=first;i<=last;i++){
   let box=shown.get(i);
@@ -898,7 +951,8 @@ function drawPages(){
   if(box.style.top!==y)box.style.top=y;
   if(box.style.height!==h)box.style.height=h;
   const pixels=previewPixels();
-  if(zoomTimer||(box.version===revision&&box.pixels===pixels))continue;
+  // New sheets must not stay blank for the duration of a zoom gesture.
+  if((zoomTimer&&box.firstChild)||(box.version===revision&&box.pixels===pixels))continue;
   // When jumping to an edit, let its early page arrive before requesting
   // any missing neighbours from the final PDF.
   if(pending&&pending.point&&box.version===undefined){box.pixels=pixels;continue}
@@ -913,7 +967,7 @@ function drawPages(){
   box.raster=null;box.serial=0;box.title='PDF preview';
   const img=document.createElement('img'), version=revision;
   img.alt='Page '+(i+1);
-  img.onload=()=>{if(box.ticket===ticket&&box.version===version&&box.pixels===pixels&&shown.get(i)===box){box.textContent='';box.appendChild(img)}};
+  img.onload=()=>{if(box.ticket===ticket&&box.version===version&&box.pixels===pixels&&shown.get(i)===box){swapSurface(box,img)}};
   img.onerror=()=>{if(box.ticket===ticket&&box.version===version&&box.pixels===pixels&&shown.get(i)===box)box.textContent='Page unavailable'};
   img.src=location.pathname+'page/'+(i+1)+'?w='+pixels+'&v='+version+'-'+pdfGeneration;
  }
