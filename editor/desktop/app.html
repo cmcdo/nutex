@@ -485,7 +485,56 @@ function indent(outdent){
  }
  src.oninput({isComposing:false});
 }
+// Helios doesn't maintain an undo stack for native textarea input. Store
+// changed ranges, not a copy of the entire document for each keystroke.
+const past=[],future=[];
+let historyUnits=0,beforeEdit=null;
+function resetHistory(){past.length=future.length=historyUnits=0;beforeEdit=null}
+function rememberSelection(){beforeEdit=[src.selectionStart,src.selectionEnd]}
+function recordEdit(old,text){
+ if(old===text)return;
+ const after=[src.selectionStart,src.selectionEnd],now=performance.now();
+ let from=beforeEdit?beforeEdit[0]:after[0],to=beforeEdit?beforeEdit[1]:from;
+ // Guess the changed span from the selection, then verify both sides.
+ // Backspace moves the start; Delete moves the end. Indent may affect
+ // several lines and can require the general prefix/suffix comparison.
+ from=Math.min(from,after[0]);
+ to=Math.max(to,after[1]+old.length-text.length);
+ if(!old.startsWith(text.slice(0,from))||!text.endsWith(old.slice(to))||to<from||to+text.length-old.length<from){
+  from=0;to=old.length;
+  while(from<Math.min(old.length,text.length)&&old[from]===text[from])from++;
+  while(to>from&&to+text.length-old.length>from&&old[to-1]===text[to+text.length-old.length-1])to--;
+ }
+ const removed=old.slice(from,to),added=text.slice(from,to+text.length-old.length);
+ const before=beforeEdit||[from,to];beforeEdit=null;
+ for(const item of future)historyUnits-=item.removed.length+item.added.length;
+ future.length=0;
+ const prev=past[past.length-1];
+ if(prev&&now-prev.time<500&&!removed&&!prev.removed&&added.length===1&&
+    !/\s/.test(added)&&prev.from+prev.added.length===from&&old!==saved){
+  prev.added+=added;prev.after=after;prev.time=now;
+ }else past.push({from,removed,added,before,after,time:now});
+ historyUnits+=removed.length+added.length;
+ while(past.length>1&&(past.length>1000||historyUnits>4*1024*1024)){
+  const item=past.shift();historyUnits-=item.removed.length+item.added.length;
+ }
+}
+function replayEdit(redo){
+ const item=(redo?future:past).pop();
+ if(!item)return;
+ const {from,removed,added}=item;
+ src.setRangeText(redo?added:removed,from,from+(redo?removed:added).length,'end');
+ const [a,b]=redo?item.after:item.before;
+ src.setSelectionRange(a,b);beforeEdit=null;
+ (redo?past:future).push(item);
+ src.oninput({replay:true});
+}
+src.addEventListener('beforeinput',rememberSelection);
 src.addEventListener('keydown',e=>{
+ if(e.ctrlKey&&!e.altKey&&!e.isComposing&&e.key.toLowerCase()==='z'){
+  e.preventDefault();replayEdit(e.shiftKey);return;
+ }
+ rememberSelection();
  if(/^(Arrow|Home|End|Page)/.test(e.key))trackMovement();
  if(e.key==='Tab'&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.isComposing){
   e.preventDefault();indent(e.shiftKey);return;
@@ -539,7 +588,7 @@ function syncCM(text,anchor,head){
  else{updatePosition();trackMovement()}
 }
 function setVim(value){
- if(cm){cm.destroy();cm=null}
+ if(cm){cm.destroy();cm=null;resetHistory()}
  vim=value;
  const host=$('cmHost');
  $('canvas').style.display=vim&&current?'none':'';
@@ -777,7 +826,7 @@ async function openFile(op,name){
  lookupId++;markPDF(null);clearScheduled();editView=null;src.disabled=true;try{const file=await api(op,name);if(!file)return;
  const old=fileButtons.get(current);if(old)old.classList.remove('selected');
  const split=file.indexOf('\n');current=file.slice(0,split);$('file').textContent=current.split('/').pop();
- src.value=file.slice(split+1);src.setSelectionRange(0,0);saved=src.value;pane.scrollTop=0;pane.scrollLeft=0;refreshCode();$('dirty').textContent='';$('welcome').style.display='none';updateTitle();updatePosition();
+ resetHistory();src.value=file.slice(split+1);src.setSelectionRange(0,0);saved=src.value;pane.scrollTop=0;pane.scrollLeft=0;refreshCode();$('dirty').textContent='';$('welcome').style.display='none';updateTitle();updatePosition();
  $('file').title=current;$('language').textContent=current.endsWith('.bib')?'BibTeX':current.endsWith('.md')?'Markdown':current.endsWith('.txt')?'Text':'LaTeX';
  if(vim)setVim(true);
  statusText('Opened '+$('file').textContent);
@@ -1297,6 +1346,7 @@ $('draft').onclick=()=>run(async()=>{
 $('build').onclick=()=>run(()=>compile(true));
 function markDirty(){const value=sourceText===saved?'':'● Unsaved';if($('dirty').textContent!==value)$('dirty').textContent=value}
 src.oninput=e=>{
+ if(!cm&&!e.replay)recordEdit(sourceText,src.value);
  changes++;lookupId++;
  if(pending&&!pending.cancel&&socket.readyState===1){pending.cancel=true;socket.send('!')}
  schedule();

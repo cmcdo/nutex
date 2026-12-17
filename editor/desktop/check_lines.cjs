@@ -52,3 +52,27 @@ for (let j = 0; j < 10000; j++) {
   const prefix = src.value.slice(0, src.selectionEnd).split('\n');
   assert.deepEqual(editor.cursor(), {row: prefix.length - 1, column: prefix.at(-1).length});
 }
+
+// The native editor must replay an exact replacement even if the changed
+// range differs from the selection (e.g. multiline indent or Backspace).
+const historyCode = html.slice(html.indexOf('const past=[]'), html.indexOf("src.addEventListener('beforeinput'"));
+const saved = '';
+const edits = eval(historyCode + '\n({rememberSelection, recordEdit, replayEdit, resetHistory})');
+src.setSelectionRange = (a,b) => {src.selectionStart=a;src.selectionEnd=b};
+src.setRangeText = (value,a,b) => {src.value=src.value.slice(0,a)+value+src.value.slice(b)};
+src.oninput = event => assert.equal(event.replay,true);
+for (let i=0;i<1000;i++) {
+  const original = 'abc\n\\[\nx+y\n\\]\nend';
+  edits.resetHistory();
+  src.value=original;
+  const a=random(original.length), b=a+random(original.length-a+1);
+  src.setSelectionRange(a,b);edits.rememberSelection();
+  const start=random(a+1),stop=b+random(original.length-b+1);
+  const insert=['','\n','β','🌙','  x\n  y'][random(5)];
+  src.setRangeText(insert,start,stop);
+  const result=src.value;
+  src.setSelectionRange(start+insert.length,start+insert.length);
+  edits.recordEdit(original,result);
+  edits.replayEdit(false);assert.equal(src.value,original);
+  edits.replayEdit(true);assert.equal(src.value,result);
+}
