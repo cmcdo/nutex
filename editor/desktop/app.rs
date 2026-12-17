@@ -32,7 +32,6 @@ fn unpack() -> Result<Runtime> {
     let path = path.canonicalize()?.join(nonce()?);
     fs::DirBuilder::new().mode(0o700).create(&path)?;
     let rt = Runtime(path);
-    fs::create_dir_all(rt.0.join("ffmpeg/lib"))?;
     // Only the short-lived extractor faults the embedded binaries into memory.
     let status = Command::new(env::current_exe()?)
         .current_dir(&rt.0)
@@ -59,12 +58,7 @@ fn extract_runtime() -> Result<()> {
         "nb-gpu",
         "nb-renderer",
         "nutex",
-        "preview",
-        "ffmpeg/lib/libavcodec.so.63",
-        "ffmpeg/lib/libavformat.so.63",
-        "ffmpeg/lib/libavutil.so.61",
-        "ffmpeg/lib/libswresample.so.7",
-        "ffmpeg/lib/libswscale.so.10"
+        "preview"
     );
     Ok(())
 }
