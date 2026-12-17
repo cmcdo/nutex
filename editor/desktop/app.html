@@ -181,6 +181,19 @@ let saved='', main='', current='';
 // A transparent textarea owns input, selection and the caret. Paint only
 // the visible source lines, with the same fixed line step and no soft wraps.
 const pane=$('code'), ink=$('ink');
+// At a pane boundary Helios can chain a wheel to the root document even
+// with overflow:hidden. Leave all in-range scrolling to the native pane.
+document.body.addEventListener('wheel',e=>{
+ if(!e.cancelable||e.defaultPrevented)return;
+ const area=e.target.closest('#files,#code,#view');
+ if(!e.ctrlKey&&area){
+  if(e.deltaY<0&&area.scrollTop>0)return;
+  if(e.deltaY>0&&area.scrollTop+area.clientHeight<area.scrollHeight)return;
+  if(e.deltaX<0&&area.scrollLeft>0)return;
+  if(e.deltaX>0&&area.scrollLeft+area.clientWidth<area.scrollWidth)return;
+ }
+ e.preventDefault();
+},{passive:false});
 const inset=20,gutter=56;
 let fontSize=15,lineStep=24,advance=9.03;
 let activeLine=-1;
