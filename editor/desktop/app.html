@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset="utf-8"><title>NuTeX Studio</title>
+<!doctype html><html><head><meta charset="utf-8"><title>NuTeX</title>
 <style>
 *{box-sizing:border-box}
 html,body{height:100%;margin:0;overflow:hidden}
@@ -112,16 +112,43 @@ aside svg{display:block;flex:none;width:16px;height:16px}
 .paper .badge{background:#c0e3dc;color:#135b50}
 .paper #files .tex svg{color:#237d71}.paper #files .bib svg{color:#7956a3}.paper #files .style svg{color:#95651c}
 .paper #files .folderIcon{color:#4076a5}.paper #files .arrow,.paper .empty,.paper #files .doc.txt svg{color:#60778b}
+/* Compact workbench */
+body{background:#1e1e1e;color:#ccc;font:13px sans-serif}
+header{height:36px;background:#252526;border-color:#393939;padding:0 9px;gap:5px}
+.brand{font:600 14px sans-serif;letter-spacing:0;gap:6px}.brand svg{width:18px;height:20px;color:#4daafc}
+button,input,aside button,#live,.badge{border-radius:2px}
+#title{color:#bbb;font-size:12px}button:hover,aside button:hover{background:#37373d}
+#save,#build,#theme,#sidebar,#draft{padding:4px 8px;font-size:12px;border:0}
+#build{background:#0e639c;color:#fff;font-weight:500}#build:hover{background:#1177bb}
+#draft[aria-pressed=true]{color:#e5bc7a}.paper #draft{color:#875408}
+main{height:calc(100vh - 59px)}section,article{border-color:#414141}
+.bar,.project{height:35px;background:#252526;border-color:#333;padding:0 10px;gap:6px;font-size:12px}
+section .bar{padding-left:0}#file{flex:none;max-width:55%;padding:9px 14px;background:#1e1e1e;border-top:1px solid #3794ff;color:#f0f0f0}
+.paper #file{background:white}#dirty{flex:1;color:#d7ba7d}#main:disabled{color:#9a9a9a}
+#live,#zoom,#main{padding:4px 6px;font-size:12px;background:transparent}#live.active{background:transparent;color:#89d185}
+#code,#view{height:calc(100% - 35px)}#code{background:#1e1e1e}#ink{color:#d4d4d4}
+.command{color:#569cd6}.keyword{color:#c586c0}.comment{color:#6a9955}.brace{color:#ffd700}.math{color:#ce9178}
+#view{background:#303031}.sheet,.paper .sheet{box-shadow:none}
+#pdfCaret{position:absolute;z-index:2;width:2px;background:#007acc;pointer-events:none}
+aside{background:#252526;color:#ccc}.project small{letter-spacing:.5px}
+#files{padding:0 0 12px}#files button,#files .projectRoot{height:23px;border-radius:0;gap:5px;font-size:13px;margin:0}
+#files .projectRoot{font-size:12px;color:#ddd}.branch{border-color:#404040}
+#files .selected,#files .selected:hover{background:#04395e;color:white;box-shadow:none}
+#files .folderIcon{color:#dcb67a}#files .tex svg{color:#75beff}.badge{background:transparent;color:#9cdcfe}
+footer{height:23px;background:#007acc;border:none;color:white;font-size:12px;padding:0 11px}
+#status{color:white}#state{background:#fff}footer .divider{background:#65b4df}
+.delimiter{color:#da95ef}.variable{color:#9cdcfe}.number{color:#b5cea8}.operator{color:#e6b673}
+.paper .delimiter{color:#9725ad}.paper .variable{color:#0451a5}.paper .number{color:#098658}.paper .operator{color:#924900}
 </style></head><body>
 <header>
 <div class="brand"><svg width="27" height="30" viewBox="0 0 30 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 10L15 3l12 7-12 7z" fill="currentColor"/><path d="M3 16l12 7 12-7M3 22l12 7 12-7"/></svg>NuTeX</div>
 <div class="divider"></div><button id="sidebar" title="Toggle project tree" aria-label="Toggle project tree" aria-expanded="true"></button>
 <span id="title">Workspace</span>
-<button id="theme" title="Switch to light theme" aria-label="Toggle theme"></button><div class="divider"></div>
+<button id="draft" title="Show undefined commands in red in the output PDF" aria-pressed="true">Draft on</button><button id="theme" title="Switch to light theme" aria-label="Toggle theme"></button><div class="divider"></div>
 <button id="save" title="Save · Ctrl+S"><span>Save</span></button><button id="build" title="Build PDF · Ctrl+Enter"><span>Build PDF</span></button>
 </header>
 <main><aside aria-label="Project explorer">
-<div class="project"><small>PROJECT</small><button id="add" title="New file" aria-label="New file"></button><button id="reload" title="Refresh files" aria-label="Refresh files"></button><button id="fold" title="Collapse folders" aria-label="Collapse folders"></button></div>
+<div class="project"><small>EXPLORER</small><button id="add" title="New file" aria-label="New file"></button><button id="reload" title="Refresh files" aria-label="Refresh files"></button><button id="fold" title="Collapse folders" aria-label="Collapse folders"></button></div>
 <div id="files"></div>
 <div id="creator"><label id="where" for="new"></label><input id="new" placeholder="Name, then Enter" spellcheck="false"></div>
 </aside>
@@ -132,7 +159,7 @@ aside svg{display:block;flex:none;width:16px;height:16px}
 <div id="canvas"><textarea wrap="off" id="source" spellcheck="false" disabled></textarea><div id="ink" aria-hidden="true"></div><div id="blink" aria-hidden="true"></div></div></div>
 </section>
 <article>
-<div class="bar"><span id="preview">Preview</span><span id="counter"></span><button id="zoom" title="Change PDF zoom"><span id="scale">Fit</span></button><button id="live" aria-pressed="false"><i></i><span id="liveLabel">Live off</span></button></div>
+<div class="bar"><span id="preview">PDF Preview</span><span id="counter"></span><button id="zoom" title="Change PDF zoom"><span id="scale">Fit</span></button><button id="live" aria-pressed="false"><i></i><span id="liveLabel">Live off</span></button></div>
 <div id="view"><div id="note">
 <svg width="164" height="125" viewBox="0 0 164 125" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
 <path d="M44 20L114 6l19 96-70 14z" opacity="0.32"/><path d="M51 15L121 24 108 119 38 109z" opacity="0.46"/>
@@ -154,17 +181,47 @@ const lineStep=24, inset=20, gutter=56;
 let activeLine=-1;
 let rows=[],starts=[],firstRow=-1,lastRow=-1,sourceText='';
 const painted=new Map();
-function colourLine(line){
+// Store the expected closing delimiter at the start of each source line.
+// Escaped percent signs and backslashes are consumed as control symbols.
+const mathAt=[''];
+function delimiter(mode,t){
+ if(t===mode)return '';
+ if(mode)return mode;
+ if(t==='\\[')return '\\]';
+ if(t==='\\(')return '\\)';
+ return t==='$'||t==='$$'?t:'';
+}
+function mathAfter(line,mode){
+ const re=/\\.|%|\$\$?/g;
+ let m;
+ while((m=re.exec(line))&&m[0]!=='%')mode=delimiter(mode,m[0]);
+ return mode;
+}
+function colourLine(line,mode){
  const row=document.createElement('div');
- const re=/\\(?:[a-zA-Z@]+|.)|%.*|[{}\[\]]|\$\$?|[&^_#]/g;
- let at=0,match;
- while((match=re.exec(line))!==null){
-  if(match.index>at)row.appendChild(document.createTextNode(line.slice(at,match.index)));
-  const t=match[0],span=document.createElement('span');
-  span.className=t[0]==='%'?'comment':t[0]==='\\'?(/^\\(begin|end|section|chapter|documentclass|usepackage)$/.test(t)?'keyword':'command'):/^[{}\[\]]/.test(t)?'brace':'math';
-  span.textContent=t;row.appendChild(span);at=re.lastIndex;
+ function token(text,type){
+  if(!type){row.appendChild(document.createTextNode(text));return}
+  const span=document.createElement('span');span.className=type;span.textContent=text;row.appendChild(span);
  }
- if(at<line.length)row.appendChild(document.createTextNode(line.slice(at)));
+ function text(part){
+  if(!mode){token(part);return}
+  for(const t of part.match(/\d+(?:\.\d+)?|[a-zA-Z]+|\s+|./g)||[]){
+   token(t,/^\s/.test(t)?'':/^\d/.test(t)?'number':/^[a-zA-Z]/.test(t)?'variable':'operator');
+  }
+ }
+ const re=/\\(?:[a-zA-Z@]+|.)|%.*|[{}\[\]]|\$\$?|[&^_#]/g;
+ let at=0,m;
+ while((m=re.exec(line))){
+  if(m.index>at)text(line.slice(at,m.index));
+  const t=m[0],next=delimiter(mode,t);
+  let type='math';
+  if(t[0]==='%')type='comment';
+  else if(mode!==next)type='delimiter';
+  else if(t[0]==='\\')type=/^\\(begin|end|section|chapter|documentclass|usepackage)$/.test(t)?'keyword':'command';
+  else if(/^[{}\[\]]/.test(t))type='brace';
+  token(t,type);at=re.lastIndex;mode=next;
+ }
+ if(at<line.length)text(line.slice(at));
  return row;
 }
 // Keep the textarea intact for native selection, input methods and undo.
@@ -187,12 +244,13 @@ function highlight(changed=false,area=measurePane()){
 }
 function updateRow(i){
  const old=painted.get(i),line=rows[i];
- if(old&&old.sourceLine===line)return;
+ const mode=mathAt[i];
+ if(old&&old.sourceLine===line&&old.mode===mode)return;
  // Ordinary typing usually changes just a single text node.
- if(old&&old.plain&&line&&!/[\\%{}\[\]$&^_#]/.test(line)){
+ if(!mode&&old&&!old.mode&&old.plain&&line&&!/[\\%{}\[\]$&^_#]/.test(line)){
   old.firstChild.data=line;old.sourceLine=line;return;
  }
- const node=colourLine(line);node.sourceLine=line;
+ const node=colourLine(line,mode);node.mode=mode;node.sourceLine=line;
  node.plain=node.firstChild&&node.firstChild.nodeType===3&&node.firstChild===node.lastChild;
  node.number=label(String(i+1),i===activeLine?'lineNo here':'lineNo');
  node.appendChild(node.number);
@@ -223,9 +281,11 @@ function sizeCode(area){
 function refreshCode(area=measurePane(),text=src.value){
  sourceText=text;
  rows=text.split('\n');starts.length=rows.length;
+ mathAt.length=rows.length+1;
  longest=0;gapSize=0;excludedRow=-1;
  let offset=0;
  for(let i=0;i<rows.length;i++){
+  mathAt[i+1]=mathAfter(rows[i],mathAt[i]);
   starts[i]=offset;offset+=rows[i].length+1;longest=Math.max(longest,rows[i].length);
  }
  sizeCode(area);highlight(true,area);
@@ -251,6 +311,13 @@ function editCode(area){
   longest=Math.max(line.length,otherWidth);sizeCode(area);
  }else if(line.length>longest){longest=line.length;sizeCode(area)}
  updateRow(i);
+ // Most edits stop here. Propagate only until the old mode is restored.
+ for(let j=i;j<rows.length;j++){
+  const next=mathAfter(rows[j],mathAt[j]);
+  if(next===mathAt[j+1])break;
+  mathAt[j+1]=next;
+  if(painted.has(j+1))updateRow(j+1);
+ }
 }
 function cursor(){
  const pos=src.selectionDirection==='backward'?src.selectionStart:src.selectionEnd;
@@ -452,7 +519,7 @@ $('new').onkeydown=e=>{
 function setMain(value){listing(value);drawTree()}
 async function openFile(op,name){
  if(src.value!==saved)throw Error('Save your edits before changing files.');
- clearScheduled();editView=null;src.disabled=true;try{const file=await api(op,name);if(!file)return;
+ lookupId++;markPDF(null);clearScheduled();editView=null;src.disabled=true;try{const file=await api(op,name);if(!file)return;
  const old=fileButtons.get(current);if(old)old.classList.remove('selected');
  const split=file.indexOf('\n');current=file.slice(0,split);$('file').textContent=current.split('/').pop();
  src.value=file.slice(split+1);src.setSelectionRange(0,0);saved=src.value;pane.scrollTop=0;pane.scrollLeft=0;refreshCode();$('dirty').textContent='';$('welcome').style.display='none';updateTitle();updatePosition();
@@ -466,10 +533,11 @@ async function save(){if(!current)throw Error('Open a document first');const tex
 const view=$('view'), sheets=$('sheets');
 let ratios=[], offsets=[], width=0, revision=0, zoom=1;
 function targetWidth(){return Math.max(1,Math.round((view.clientWidth-28)*zoom))}
-const scales=[1,1.25,1.5,2,2.5,3,4];
+let zoomTimer=0;
+const scales=[0.25,0.33,0.5,0.67,0.75,0.9,1,1.25,1.5,2,2.5,3,4];
 function setZoom(value){
  zoom=value;
- $('scale').textContent=zoom===1?'Fit':(zoom*100)+'%';
+ $('scale').textContent=zoom===1?'Fit':Math.round(zoom*100)+'%';
  layoutPages();
 }
 $('zoom').onclick=()=>setZoom(zoom>=2?1:scales[scales.indexOf(zoom)+1]);
@@ -481,9 +549,12 @@ view.addEventListener('wheel',e=>{
  // Anchor in page coordinates: the gaps between sheets do not scale.
  const rect=sheets.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;
  const page=firstPage(y),u=x/width,v=(y-offsets[page])/width;
+ // Stretch existing surfaces during a gesture; render once at rest.
+ clearTimeout(zoomTimer);
+ zoomTimer=setTimeout(()=>{zoomTimer=0;drawPages()},85);
  setZoom(next);
  const after=sheets.getBoundingClientRect();
- view.scrollLeft+=after.left+u*width-e.clientX;
+ view.scrollLeft=zoom<=1?0:view.scrollLeft+after.left+u*width-e.clientX;
  view.scrollTop+=after.top+offsets[page]+v*width-e.clientY;
  drawPages();
 },{passive:false});
@@ -543,9 +614,39 @@ function metrics(lines){
  paperWidths=pairs.map(pair=>pair[1]);
  return pairs.map(pair=>pair[0]);
 }
+// A separate overlay survives canvas/PNG swaps and never enters the PDF.
+const pdfCaret=document.createElement('div');pdfCaret.id='pdfCaret';
+let caretPoint=null,lookupTimer=0,lookupId=0;
+function markPDF(point){
+ caretPoint=point;
+ if(!point||!paperWidths[point.page-1]){pdfCaret.remove();return}
+ const scale=width/paperWidths[point.page-1],h=Math.max(10,Math.round(12*scale));
+ pdfCaret.style.left=Math.round(point.x*scale)+'px';
+ pdfCaret.style.top=Math.round(offsets[point.page-1]+point.y*scale-h*.85)+'px';
+ pdfCaret.style.height=h+'px';
+ if(!pdfCaret.parentNode)sheets.appendChild(pdfCaret);
+}
+function queryCaret(){
+ clearTimeout(lookupTimer);
+ const id=++lookupId;
+ if(!ratios.length)return;
+ lookupTimer=setTimeout(()=>run(async()=>{
+  if(id!==lookupId||!ratios.length)return;
+  const {row,column}=cursor(),bytes=new TextEncoder().encode(rows[row].slice(0,column)).length;
+  const at=viewport(),reply=await api('caret',(row+1)+' '+bytes);
+  if(id!==lookupId)return;
+  if(!reply){markPDF(null);return}
+  const [page,x,y]=reply.split(' ').map(Number);
+  const point={page,x:x/100,y:y/100};
+  if(unchangedView(at))reveal(point);else markPDF(point);
+ }),35);
+}
+src.addEventListener('click',queryCaret);
+src.addEventListener('keyup',e=>{if(/^(Arrow|Home|End|Page)/.test(e.key))queryCaret()});
 // Only move if the edited point is outside the viewport. Keep manual scroll
 // and zoom stable when the user can already see it.
 function reveal(point){
+ markPDF(point);
  const {page,x,y}=point,i=page-1;
  if(!paperWidths[i])return;
  const scale=width/paperWidths[i],top=offsets[i]+y*scale,left=x*scale;
@@ -652,10 +753,11 @@ function checkSizes(point){
  }),180);
 }
 async function nudge(text,seq){
- const first=firstPage(view.scrollTop)+1,last=Math.min(first+31,firstPage(view.scrollTop+view.clientHeight)+1);
+ const first=firstPage(Math.max(0,view.scrollTop-120))+1,last=Math.min(first+31,firstPage(view.scrollTop+view.clientHeight+120)+1);
  const {row,column}=cursor();
  const byteColumn=new TextEncoder().encode(rows[row].slice(0,column)).length;
- const pixels=shown.get(first-1).pixels,base=shown.get(first-1).serial||0;
+ const box=shown.get(first-1);
+ const pixels=box&&box.pixels||previewPixels(),base=box&&box.serial||0;
  clearTimeout(sizeTimer);
  await new Promise((resolve,reject)=>{
   pending={seq,pixels,first,base,resolve,reject,missed:false,painted:new Set(),at:editView||viewport()};
@@ -724,9 +826,12 @@ function paintGlyphs(box,page,pixels){
   return true;
  }catch(e){box.canvas=null;box.previous=null;console.warn('Glyph fallback:',e.message);return false}
 }
+function previewPixels(){return Math.min(3072,Math.max(64,Math.round(width*(window.devicePixelRatio||1))))}
 function drawPages(){
  if(!ratios.length)return;
- const top=view.scrollTop, first=firstPage(top), last=firstPage(top+view.clientHeight);
+ const top=view.scrollTop,height=view.clientHeight;
+ // Start loading the next sheet shortly before it crosses the edge.
+ const first=firstPage(Math.max(0,top-120)),last=firstPage(top+height+120);
  const counter=(firstPage(top+view.clientHeight/2)+1)+' / '+ratios.length;
  if($('counter').textContent!==counter)$('counter').textContent=counter;
  for(const [i,box] of shown){
@@ -741,8 +846,8 @@ function drawPages(){
   const y=offsets[i]+'px',h=(offsets[i+1]-offsets[i]-14)+'px';
   if(box.style.top!==y)box.style.top=y;
   if(box.style.height!==h)box.style.height=h;
-  const pixels=Math.min(3072,Math.max(64,Math.round(width*(window.devicePixelRatio||1))));
-  if(box.version===revision&&box.pixels===pixels)continue;
+  const pixels=previewPixels();
+  if(zoomTimer||(box.version===revision&&box.pixels===pixels))continue;
   // When jumping to an edit, let its early page arrive before requesting
   // any missing neighbours from the final PDF.
   if(pending&&pending.point&&box.version===undefined){box.pixels=pixels;continue}
@@ -769,13 +874,16 @@ function layoutPages(){
  if(offsets.length>1){page=0;while(page+2<offsets.length&&offsets[page+1]<=top)page++}
  page=Math.min(page,ratios.length-1);
  const fraction=page<0?0:(top-offsets[page])/(offsets[page+1]-offsets[page]);
- width=targetWidth();sheets.style.width=width+'px';offsets=[0];
+ width=targetWidth();sheets.style.marginLeft=Math.max(0,Math.floor((view.clientWidth-28-width)/2))+'px';sheets.style.width=width+'px';offsets=[0];
  for(const ratio of ratios)offsets.push(offsets[offsets.length-1]+Math.round(width*ratio)+14);
- sheets.style.height=offsets[ratios.length]+'px';
+ sheets.style.height=offsets[ratios.length]+'px';markPDF(caretPoint);
  if(page>=0)view.scrollTop=offsets[page]+Math.max(0,Math.min(1,fraction))*(offsets[page+1]-offsets[page]);
  drawPages();
 }
-view.addEventListener('scroll',drawPages);
+let scrollFrame=0;
+view.addEventListener('scroll',()=>{
+ if(!scrollFrame)scrollFrame=requestAnimationFrame(()=>{scrollFrame=0;drawPages()});
+});
 window.addEventListener('resize',layoutPages);
 function showBuild(result){
  uncertain.clear();
@@ -822,7 +930,7 @@ async function compile(manual){
  }
  statusText('Building…');
  const {result,pages}=text===saved?await streamBuild('build',''):await streamBuild('live',text);
- if(seq===changes){glyphPages=pages;showBuild(result)}else if(ratios.length){refreshPDF()}
+ if(seq===changes){glyphPages=pages;showBuild(result);queryCaret()}else if(ratios.length){refreshPDF()}
 }
 $('live').onclick=()=>run(async()=>{
  if(live){setLive(false);statusText('Live preview paused');return}
@@ -831,17 +939,25 @@ $('live').onclick=()=>run(async()=>{
  setLive(true);await compile(false);
 });
 $('main').onclick=()=>run(async()=>{
- setMain(await api('main'));setLive(false);paperWidths=[];ratios=[];offsets=[];shown.clear();sheets.textContent='';sheets.style.height='0px';
+ setMain(await api('main'));setLive(false);lookupId++;markPDF(null);paperWidths=[];ratios=[];offsets=[];shown.clear();sheets.textContent='';sheets.style.height='0px';
  $('counter').textContent='';$('note').style.display='block';statusText('Main file set');
 });
 $('save').onclick=()=>run(async()=>{
  await save();
  if(live)await compile(false);
 });
+let draft=true;
+$('draft').onclick=()=>run(async()=>{
+ await api('draft',draft?'off':'on');draft=!draft;
+ $('draft').textContent=draft?'Draft on':'Draft off';
+ $('draft').setAttribute('aria-pressed',String(draft));
+ if(live)await compile(false);
+ else statusText(draft?'Draft: undefined commands appear in red':'Strict build');
+});
 $('build').onclick=()=>run(()=>compile(true));
 function markDirty(){const value=sourceText===saved?'':'● Unsaved';if($('dirty').textContent!==value)$('dirty').textContent=value}
 src.oninput=e=>{
- changes++;
+ changes++;lookupId++;
  if(pending&&!pending.cancel&&socket.readyState===1){pending.cancel=true;socket.send('!')}
  schedule();
  const area=measurePane();

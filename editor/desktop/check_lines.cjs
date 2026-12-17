@@ -10,8 +10,16 @@ function highlight() {
   rows.forEach((s, i) => painted.set(i, s));
 }
 function updateRow(i) { painted.set(i, rows[i]); }
-const code = html.slice(html.indexOf('let longest=0;'), html.indexOf('// The transparent textarea'));
-const editor = eval(code + '\n({refreshCode, editCode, cursor, lineStart, width:()=>longest})');
+const math = html.slice(html.indexOf('const mathAt='), html.indexOf('function colourLine'));
+const code = math + html.slice(html.indexOf('let longest=0;'), html.indexOf('// The transparent textarea'));
+const editor = eval(code + '\n({mathAt, mathAfter, refreshCode, editCode, cursor, lineStart, width:()=>longest})');
+src.value = 'Text\n\\[\na^2=1 % \\]\n\\frac{1}{2}\n\\]\nDone';
+editor.refreshCode(area);
+assert.deepEqual(editor.mathAt, ['', '', '\\]', '\\]', '\\]', '', '']);
+activeLine = 1;
+src.value = src.value.replace('\\[', '\\\\[');
+editor.editCode(area);
+assert.ok(editor.mathAt.every(mode => !mode));
 let seed = 1234;
 function random(n) {
   seed = seed * 16807 % 2147483647;
@@ -23,7 +31,7 @@ for (let j = 0; j < 10000; j++) {
   activeLine = random(rows.length);
   let at = editor.lineStart(activeLine) + random(rows[activeLine].length + 1);
   if (random(10) === 0) at = random(src.value.length + 1);
-  const edits = ['x', 'α', '🌙', '\n', 'u\nv', '', '', '%', '{}', 'foo'];
+  const edits = ['x', 'α', '🌙', '\n', 'u\nv', '', '', '%', '{}', 'foo', '\\[', '\\]', '$', '\\%'];
   const insert = edits[random(edits.length)];
   src.value = src.value.slice(0, at) + insert + src.value.slice(at + random(4));
   src.selectionEnd = at + insert.length;
@@ -31,10 +39,13 @@ for (let j = 0; j < 10000; j++) {
   const expected = src.value.split('\n');
   assert.deepEqual(rows, expected);
   assert.equal(sourceText, src.value);
+  let mode = '';
   let offset = 0;
   expected.forEach((line, i) => {
     assert.equal(painted.get(i), line);
     assert.equal(editor.lineStart(i), offset);
+    mode = editor.mathAfter(line, mode);
+    assert.equal(editor.mathAt[i + 1], mode);
     offset += line.length + 1;
   });
   assert.equal(editor.width(), Math.max(...expected.map(s => s.length)));

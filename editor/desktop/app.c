@@ -235,11 +235,13 @@ static void set_main(const char *path) {
     stem = g_strndup(path, strlen(path) - 4);
 }
 
+static bool draft = true;
+
 static bool launch(const char *dir) {
     g_autofree char *exe = g_build_filename(runtime, "nutex", NULL);
     g_autofree char *name = g_strconcat("./", strrchr(document, '/') + 1, NULL);
     char *args[] = {exe,  "serve", "--interrupt-on-input", "--no-session", "--build-timeout", "60000",
-                    name, NULL};
+                    draft ? "--draft" : name, draft ? name : NULL, NULL};
     int in, out;
     if (!g_spawn_async_with_pipes(dir, args, NULL, G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_CLOEXEC_PIPES,
                                   NULL, NULL, &compiler.pid, &in, &out, NULL, NULL)) {
@@ -259,7 +261,7 @@ static bool launch(const char *dir) {
 }
 struct View {
     unsigned first, last;
-    bool glyph[32], keep, success;
+    bool glyph[32], keep, success, marked;
     unsigned pixels, base;
     unsigned line, column, target, x, y;
     bool cancel;
@@ -312,7 +314,8 @@ static bool reply(const char *prefix, struct View *v) {
             return false;
         }
         if (g_str_has_prefix(line, prefix)) {
-            v->success = g_str_has_prefix(line, "build status=0 committed=1");
+            v->marked = draft && g_str_has_prefix(line, "build status=1 committed=1");
+            v->success = v->marked || g_str_has_prefix(line, "build status=0 committed=1");
             return true;
         }
         unsigned id;
@@ -361,6 +364,9 @@ static bool locate(const char *name, struct View *v, bool before) {
     v->target = page;
     v->x = left;
     v->y = top;
+    if (!v->first) {
+        return true; // Read-only caret query, no live frame.
+    }
     if (before && (page < v->first || page > v->last)) {
         unsigned ahead = MAX(1u, v->last - v->first);
         v->first = page;
@@ -582,7 +588,8 @@ static const char *build(const char *data, struct View *v, GString *out) {
         return "Build failed; see .log.failed";
     }
     g_autoptr(GString) sizes = g_string_new(NULL);
-    g_string_printf(sizes, "Built in %.1f ms\n", (g_get_monotonic_time() - start) / 1000.0);
+    g_string_printf(sizes, "Built in %.1f ms%s\n", (g_get_monotonic_time() - start) / 1000.0,
+                    v->marked ? " · Draft: undefined command" : "");
     if (v->pixels) {
         g_string_append(out, sizes->str);
         return NULL;
@@ -649,6 +656,43 @@ static void live_request(void) {
 }
 
 static const char *action(char *op, const char *data, GString *out, const char **mime) {
+    if (eq(op, "draft")) {
+        if (!eq(data, "on") && !eq(data, "off")) {
+            return "Expected on or off";
+        }
+        if (draft != eq(data, "on")) {
+            shutdown_compiler();
+            draft = !draft;
+        }
+        return NULL;
+    }
+    if (eq(op, "caret")) {
+        struct View point = {0};
+        if (sscanf(data, "%8u %8u", &point.line, &point.column) != 2 || !point.line ||
+            point.line > LIMIT + 1 || point.column > LIMIT) {
+            return "Invalid caret";
+        }
+        if (!compiler.pid || !document || !opened) {
+            return NULL;
+        }
+        g_autofree char *dir = g_path_get_dirname(document);
+        g_autofree char *prefix = g_build_filename(dir, "/", NULL);
+        if (!g_str_has_prefix(opened, prefix)) {
+            return NULL;
+        }
+        const char *name = opened + strlen(prefix);
+        if (strlen(name) > 200 || strchr(name, ' ')) {
+            return NULL;
+        }
+        if (!locate(name, &point, false)) {
+            shutdown_compiler();
+            return "Caret sync failed";
+        }
+        if (point.target) {
+            g_string_printf(out, "%u %u %u", point.target, point.x, point.y);
+        }
+        return NULL;
+    }
     if (eq(op, "sizes")) {
         if (!render(out, "metrics", NULL)) {
             return "Cannot read PDF page sizes";

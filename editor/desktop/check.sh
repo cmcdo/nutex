@@ -31,9 +31,15 @@ reject open link.tex
 reject open ../main.tex
 post open intro.tex | grep -q Original
 post build '' | grep -q '^Built in '
+post live 'Text \undefinedXYZ.' | grep -q 'Draft: undefined command'
+post draft off
+post build '' | grep -q '^Built in '
+cp main.pdf before.pdf
+post caret '1 3' | grep -Eq '^1 [0-9]+ [0-9]+$'
+cmp before.pdf main.pdf
 post 'live?first=1&last=1' 'Unsaved edit.' > stream
 grep -aq NUGP stream
-curl --noproxy '*' -fsS "${url}font/1/1" > font
+curl --noproxy '*' -fsS "${url}font/2/1" > font
 grep -aq '^NUGF' font
 python3 "$CHECK_LIVE" "$url"
 cp main.pdf good.pdf
