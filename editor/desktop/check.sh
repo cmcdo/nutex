@@ -3,6 +3,7 @@
 set -eu
 work=$(mktemp -d "${TMPDIR:-/tmp}/nutex-desktop.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
+export CHECK_LIVE="$PWD/check_live.py"
 export PROJECT="$work/project"
 mkdir "$PROJECT" "$PROJECT/chapters"
 cat > "$PROJECT/main.tex" <<'TEX'
@@ -34,6 +35,7 @@ post 'live?first=1&last=1' 'Unsaved edit.' > stream
 grep -aq NUGP stream
 curl --noproxy '*' -fsS "${url}font/1/1" > font
 grep -aq '^NUGF' font
+python3 "$CHECK_LIVE" "$url"
 cp main.pdf good.pdf
 reject live '\undefinedXYZ'
 cmp good.pdf main.pdf

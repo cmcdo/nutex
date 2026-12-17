@@ -145,6 +145,84 @@ async function streamBuild(op,body){
  }));
  return {result,pages};
 }
+// Live frames are ordered. Only one build is outstanding; a key can cancel
+// it immediately without waiting for the editor action queue.
+let socket=null, pending=null, sizeTimer=0;
+function connect(){
+ try{
+  socket=new WebSocket('ws://'+location.host+location.pathname+'nudge');
+  socket.binaryType='arraybuffer';
+  socket.onmessage=e=>receiveNudge(e.data);
+  socket.onclose=()=>{
+   if(pending){const job=pending;pending=null;job.reject(Error('Live channel closed'))}
+  };
+ }catch(e){console.warn('Using HTTP preview:',e.message)}
+}
+function refreshPDF(){glyphPages.clear();revision++;drawPages()}
+function receiveNudge(bytes){
+ const job=pending;if(!job)return;
+ const data=new DataView(bytes),kind=String.fromCharCode(data.getUint8(0));
+ if(kind==='K'||kind==='E'||kind==='R'){
+  const text=new TextDecoder().decode(bytes.slice(1)).trim();
+  pending=null;
+  if(kind==='R'||job.missed||(kind==='E'&&job.painted)||(kind==='K'&&job.seq!==changes))refreshPDF();
+  if(job.seq===changes)statusText(text);
+  checkSizes();
+  job.resolve();return;
+ }
+ const generation=data.getUint32(1,true),n=data.getUint32(5,true);
+ if(epoch!==generation){fonts.clear();epoch=generation;glyphPages.clear()}
+ try{
+  if(kind==='F'){fonts.add(n,bytes.slice(9));return}
+  if(job.seq!==changes)return;
+  job.painted=true;
+  const box=shown.get(n-1);
+  if(!box||box.pixels!==job.pixels||bytes.byteLength<=9){job.missed=true;return}
+  box.ticket=(box.ticket||0)+1;
+  glyphPages.delete(n);
+  if(kind==='G'){
+   const page=decodePage(bytes.slice(13));
+   if(!paintGlyphs(box,page,job.pixels)){job.missed=true;return}
+   glyphPages.set(n,page);
+  }else if(kind==='P'){
+   const serial=data.getUint32(9,true),w=data.getUint32(13,true),h=data.getUint32(17,true);
+   const first=data.getUint32(21,true),end=data.getUint32(25,true);
+   if((first||end!==h)&&(!job.base||box.serial!==job.base||n!==job.first)){job.missed=true;return}
+   let canvas=box.raster;
+   if(!canvas||canvas.width!==w||canvas.height!==h){
+    canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
+   }
+   if(first!==end){
+    const pixels=new Uint8ClampedArray(bytes,29);
+    canvas.getContext('2d').putImageData(new ImageData(pixels,w,end-first),0,first);
+   }
+   if(canvas!==box.raster){box.textContent='';box.appendChild(canvas)}
+   box.raster=canvas;box.serial=serial;box.canvas=null;box.previous=null;
+  }
+ }catch(e){job.missed=true;console.warn('Nudge fallback:',e.message)}
+}
+// Page count and paper sizes may change. Reconcile after a burst of edits,
+// never between a page announcement and painting it.
+function checkSizes(){
+ clearTimeout(sizeTimer);
+ const file=main;
+ sizeTimer=setTimeout(()=>run(async()=>{
+  if(file!==main||!ratios.length)return;
+  const sizes=(await api('sizes')).trim().split('\n').map(Number);
+  if(sizes.some(x=>!Number.isFinite(x)||x<=0))return;
+  if(sizes.length!==ratios.length||sizes.some((x,i)=>x!==ratios[i])){ratios=sizes;layoutPages()}
+ }),180);
+}
+async function nudge(text,seq){
+ const first=firstPage(view.scrollTop)+1,last=Math.min(first+31,firstPage(view.scrollTop+view.clientHeight)+1);
+ const pixels=shown.get(first-1).pixels,base=shown.get(first-1).serial||0;
+ clearTimeout(sizeTimer);
+ await new Promise((resolve,reject)=>{
+  pending={seq,pixels,first,base,resolve,reject,missed:false,painted:false};
+  socket.send(first+' '+last+' '+pixels+' '+base+'\n'+text);
+ });
+}
+connect();
 function paintGlyphs(box,page,pixels){
  if(!page)return false;
  const pxPerSp=pixels/page.width_sp, height=Math.round(pxPerSp*page.height_sp);
@@ -157,7 +235,7 @@ function paintGlyphs(box,page,pixels){
   const drawn=drawPage(canvas,page,fonts,pxPerSp,canvas===box.canvas?box.previous:null);
   if(drawn.error)throw Error(drawn.error);
   if(canvas!==box.canvas){box.textContent='';box.appendChild(canvas);box.canvas=canvas}
-  box.previous={page,pxPerSp};box.epoch=epoch;
+  box.raster=null;box.serial=0;box.previous={page,pxPerSp};box.epoch=epoch;
   box.title='NuTeX glyph preview';
   return true;
  }catch(e){console.warn('Glyph fallback:',e.message);return false}
@@ -167,22 +245,23 @@ function drawPages(){
  const top=view.scrollTop, first=firstPage(top), last=firstPage(top+view.clientHeight);
  $('counter').textContent=(firstPage(top+view.clientHeight/2)+1)+' / '+ratios.length;
  for(const [i,box] of shown){
-  if(i<first||i>last||i>=ratios.length){box.remove();shown.delete(i)}
+  if(i<first||i>last||i>=ratios.length){box.remove();shown.delete(i);glyphPages.delete(i+1)}
  }
  for(let i=first;i<=last;i++){
   let box=shown.get(i);
-  if(!box){box=document.createElement('div');box.className='sheet';sheets.appendChild(box);shown.set(i,box)}
+  if(!box){if(pending)pending.missed=true;box=document.createElement('div');box.className='sheet';sheets.appendChild(box);shown.set(i,box)}
   box.style.top=offsets[i]+'px';box.style.height=(offsets[i+1]-offsets[i]-14)+'px';
   const pixels=Math.min(3072,Math.max(64,Math.round(width*(window.devicePixelRatio||1))));
   if(box.version===revision&&box.pixels===pixels)continue;
+  const ticket=box.ticket=(box.ticket||0)+1;
   box.pixels=pixels;
   box.version=revision;
   if(paintGlyphs(box,glyphPages.get(i+1),pixels))continue;
-  box.canvas=null;box.previous=null;box.title='PDF preview';
+  box.raster=null;box.serial=0;box.canvas=null;box.previous=null;box.title='PDF preview';
   const img=document.createElement('img'), version=revision;
   img.alt='Page '+(i+1);
-  img.onload=()=>{if(box.version===version&&box.pixels===pixels&&shown.get(i)===box){box.textContent='';box.appendChild(img)}};
-  img.onerror=()=>{if(box.version===version&&box.pixels===pixels&&shown.get(i)===box)box.textContent='Page unavailable'};
+  img.onload=()=>{if(box.ticket===ticket&&box.version===version&&box.pixels===pixels&&shown.get(i)===box){box.textContent='';box.appendChild(img)}};
+  img.onerror=()=>{if(box.ticket===ticket&&box.version===version&&box.pixels===pixels&&shown.get(i)===box)box.textContent='Page unavailable'};
   img.src=location.pathname+'page/'+(i+1)+'?w='+pixels+'&v='+version;
  }
 }
@@ -222,15 +301,18 @@ function schedule(){
  const seq=changes, file=current;
  timer=setTimeout(()=>run(async()=>{
   if(live&&seq===changes&&file===current)await compile(false);
- }),16);
+ }),1);
 }
 async function compile(manual){
  clearTimeout(timer);
  if(manual){await save();if(!main)listing(await api('main'));setLive(true)}
  const text=src.value,seq=changes;
+ if(!manual&&text!==saved&&ratios.length&&socket&&socket.readyState===1){
+  try{await nudge(text,seq);return}catch(e){pending=null;refreshPDF();if(seq!==changes)return}
+ }
  statusText('Building…');
  const {result,pages}=text===saved?await streamBuild('build',''):await streamBuild('live',text);
- if(seq===changes){glyphPages=pages;showBuild(result)}
+ if(seq===changes){glyphPages=pages;showBuild(result)}else if(ratios.length){refreshPDF()}
 }
 $('live').onclick=()=>run(async()=>{
  if(live){setLive(false);statusText('Live preview paused');return}
@@ -249,7 +331,11 @@ $('save').onclick=()=>run(async()=>{
 });
 $('build').onclick=()=>run(()=>compile(true));
 function markDirty(){$('dirty').textContent=src.value===saved?'':'● Unsaved'}
-src.oninput=()=>{changes++;markDirty();schedule();refreshCode();followCaret()};
+src.oninput=()=>{
+ changes++;
+ if(pending&&!pending.cancel&&socket.readyState===1){pending.cancel=true;socket.send('!')}
+ markDirty();schedule();refreshCode();followCaret();
+};
 document.addEventListener('keydown',e=>{if(e.ctrlKey&&(e.key==='s'||e.key==='Enter')){e.preventDefault();$(e.key==='s'?'save':'build').onclick()}});
 window.addEventListener('beforeunload',e=>{if(src.value!==saved){e.preventDefault();e.returnValue=''}});
 run(async()=>{listing(await api('list'));await openFile('start','')});

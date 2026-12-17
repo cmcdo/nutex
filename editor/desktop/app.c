@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #define LIMIT (8 * 1024 * 1024)
+#include "socket.h"
 #define eq(a, b) (strcmp(a, b) == 0)
 #define blob(id) extern const char id[], id##_end[]
 blob(browser);
@@ -179,7 +180,10 @@ static const char *save(const char *data, GString *out) {
 // A compiler owns its font numbering and at most one unsaved overlay.
 static struct {
     pid_t pid;
-    FILE *in, *out;
+    FILE *in;
+    int out;
+    char buffer[8192];
+    size_t used;
     char *overlay;
     unsigned epoch;
     GHashTable *fonts;
@@ -197,7 +201,19 @@ static void finish(pid_t pid) {
     }
 }
 
+static GSubprocess *worker;
+static guint32 serial;
+
+static void drop_worker(void) {
+    if (worker) {
+        g_subprocess_force_exit(worker);
+        g_subprocess_wait(worker, NULL, NULL);
+        g_clear_object(&worker);
+    }
+}
+
 static void shutdown_compiler(void) {
+    drop_worker();
     if (!compiler.pid) {
         return;
     }
@@ -205,9 +221,7 @@ static void shutdown_compiler(void) {
         fputs("quit\n", compiler.in);
         fclose(compiler.in);
     }
-    if (compiler.out) {
-        fclose(compiler.out);
-    }
+    close(compiler.out);
     finish(compiler.pid);
     compiler.pid = 0;
     g_clear_pointer(&compiler.overlay, g_free);
@@ -224,7 +238,8 @@ static void set_main(const char *path) {
 static bool launch(const char *dir) {
     g_autofree char *exe = g_build_filename(runtime, "nutex", NULL);
     g_autofree char *name = g_strconcat("./", strrchr(document, '/') + 1, NULL);
-    char *args[] = {exe, "serve", "--no-session", "--build-timeout", "60000", name, NULL};
+    char *args[] = {exe,  "serve", "--interrupt-on-input", "--no-session", "--build-timeout", "60000",
+                    name, NULL};
     int in, out;
     if (!g_spawn_async_with_pipes(dir, args, NULL, G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_CLOEXEC_PIPES,
                                   NULL, NULL, &compiler.pid, &in, &out, NULL, NULL)) {
@@ -233,14 +248,10 @@ static bool launch(const char *dir) {
     compiler.epoch++;
     compiler.fonts = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
     compiler.in = fdopen(in, "w");
-    compiler.out = fdopen(out, "r");
-    if (!compiler.in || !compiler.out) {
-        if (!compiler.in) {
-            close(in);
-        }
-        if (!compiler.out) {
-            close(out);
-        }
+    compiler.out = out;
+    compiler.used = 0;
+    if (!compiler.in) {
+        close(in);
         shutdown_compiler();
         return false;
     }
@@ -249,13 +260,52 @@ static bool launch(const char *dir) {
 struct View {
     unsigned first, last;
     bool glyph[32], keep, success;
+    unsigned pixels, base;
+    bool cancel;
 };
+static void nudge(struct View *v, char kind, unsigned id);
+
+// Only poll for cancellation while a live build is in flight. An empty
+// request wakes --interrupt-on-input without adding a reply to the pipe.
+static bool next_line(char *line, struct View *v, bool building) {
+    while (!stopping) {
+        char *end = memchr(compiler.buffer, '\n', compiler.used);
+        if (end) {
+            size_t n = end - compiler.buffer + 1;
+            memcpy(line, compiler.buffer, n);
+            line[n] = 0;
+            compiler.used -= n;
+            memmove(compiler.buffer, end + 1, compiler.used);
+            return true;
+        }
+        if (building && v->pixels && !v->cancel) {
+            struct pollfd fds[] = {{compiler.out, POLLIN, 0}, {channel, POLLIN, 0}};
+            if (poll(fds, 2, -1) < 0) {
+                return false;
+            }
+            if (fds[1].revents) {
+                v->cancel = true;
+                if (fputs("\n", compiler.in) < 0 || fflush(compiler.in)) {
+                    return false;
+                }
+            }
+        }
+        ssize_t n =
+            read(compiler.out, compiler.buffer + compiler.used, sizeof compiler.buffer - compiler.used);
+        if (n <= 0) {
+            return false;
+        }
+        compiler.used += n;
+    }
+    return false;
+}
+
 static bool reply(const char *prefix, struct View *v) {
     if (fflush(compiler.in)) {
         return false;
     }
-    char line[8192];
-    while (!stopping && fgets(line, sizeof line, compiler.out)) {
+    char line[sizeof compiler.buffer + 1];
+    while (next_line(line, v, eq(prefix, "build status="))) {
         if (!strchr(line, '\n') || g_str_has_prefix(line, "error ")) {
             return false;
         }
@@ -268,9 +318,15 @@ static bool reply(const char *prefix, struct View *v) {
         char key[33];
         if (sscanf(line, "font id=%9u key=%32[0-9a-f]", &id, key) == 2) {
             g_hash_table_replace(compiler.fonts, GUINT_TO_POINTER(id), g_strdup(key));
+            nudge(v, 'F', id);
         } else if (sscanf(line, "glyphs n=%9u", &id) == 1 || sscanf(line, "page n=%9u", &id) == 1) {
             if (v->first && id >= v->first && id <= v->last) {
                 v->glyph[id - v->first] = glyph;
+                if (glyph) {
+                    nudge(v, 'G', id);
+                } else {
+                    nudge(v, 'P', id);
+                }
             }
         } else if (g_str_has_prefix(line, "pages keep=")) {
             v->keep = g_str_has_prefix(line, "pages keep=1");
@@ -359,6 +415,76 @@ static bool record(GString *out, unsigned id, bool font) {
     return true;
 }
 
+// The live worker is started only for pages without a glyph representation.
+// Keep raster traffic bounded at high zoom; large pages use the normal PNG path.
+static bool raster(GString *msg, struct View *v, unsigned id) {
+    g_autofree char *path = g_strdup_printf("%s.page-%u.pdf", stem, id);
+    if (!regular(path) || !unchanged(path)) {
+        return false;
+    }
+    if (!worker) {
+        g_autofree char *exe = g_build_filename(runtime, "preview", NULL);
+        worker = g_subprocess_new(G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_PIPE, NULL,
+                                  exe, stem, "live", NULL);
+        if (!worker) {
+            return false;
+        }
+    }
+    serial++;
+    if (!serial) {
+        serial++;
+    }
+    GInputStream *in = g_subprocess_get_stdout_pipe(worker);
+    GOutputStream *out = g_subprocess_get_stdin_pipe(worker);
+    unsigned base = 0;
+    if (id == v->first) {
+        base = v->base;
+    }
+    guint32 header[4];
+    gsize got;
+    if (!g_output_stream_printf(out, NULL, NULL, NULL, "%u %u %u %u\n", id, v->pixels, base, serial) ||
+        !g_input_stream_read_all(in, header, sizeof header, &got, NULL, NULL) || got != sizeof header) {
+        return false;
+    }
+    unsigned w = GUINT32_FROM_LE(header[0]), h = GUINT32_FROM_LE(header[1]);
+    unsigned first = GUINT32_FROM_LE(header[2]), end = GUINT32_FROM_LE(header[3]);
+    if (!w || w > 3072 || !h || h > 4096 || first > end || end > h || w * h > LIMIT / 4) {
+        return false;
+    }
+    word(msg, serial);
+    g_string_append_len(msg, (char *)header, sizeof header);
+    size_t start = msg->len, bytes = w * (end - first) * 4;
+    g_string_set_size(msg, start + bytes);
+    return g_input_stream_read_all(in, msg->str + start, bytes, &got, NULL, NULL) && got == bytes;
+}
+
+// A single request at a time: zero or more font/glyph/raster frames, then
+// K (keep), R (reload the committed PDF) or E (roll back a failed build).
+static void nudge(struct View *v, char kind, unsigned id) {
+    if (!v->pixels || (v->cancel && kind != 'F') || channel < 0) {
+        return;
+    }
+    g_autoptr(GString) msg = g_string_new(NULL);
+    g_string_append_c(msg, kind);
+    word(msg, compiler.epoch);
+    if (kind == 'P') {
+        word(msg, id);
+        if (!raster(msg, v, id)) {
+            drop_worker();
+            g_string_truncate(msg, 9);
+        }
+    } else {
+        if (kind == 'F') {
+            word(msg, id);
+        }
+        if (!record(msg, id, kind == 'F')) {
+            g_string_truncate(msg, 5);
+            word(msg, id);
+        }
+    }
+    frame(msg);
+}
+
 static const char *build(const char *data, struct View *v, GString *out) {
     if (!document) {
         return "Choose a main .tex file first";
@@ -383,6 +509,9 @@ static const char *build(const char *data, struct View *v, GString *out) {
         shutdown_compiler();
         return "Compiler stopped. Check the TeX installation.";
     }
+    if (v->cancel && !v->success) {
+        return "Interrupted";
+    }
     if (!v->success) {
         g_autofree char *path = g_strconcat(stem, ".log.failed", NULL);
         g_autofree char *log = text_file(path);
@@ -402,6 +531,10 @@ static const char *build(const char *data, struct View *v, GString *out) {
     }
     g_autoptr(GString) sizes = g_string_new(NULL);
     g_string_printf(sizes, "Built in %.1f ms\n", (g_get_monotonic_time() - start) / 1000.0);
+    if (v->pixels) {
+        g_string_append(out, sizes->str);
+        return NULL;
+    }
     if (!render(sizes, "sizes", NULL)) {
         return "Cannot read PDF page sizes";
     }
@@ -420,7 +553,50 @@ static const char *build(const char *data, struct View *v, GString *out) {
     return NULL;
 }
 
+static void live_request(void) {
+    g_autofree char *request = request_frame();
+    if (!request) {
+        disconnect_live();
+        return;
+    }
+    if (eq(request, "!")) {
+        return;
+    }
+    struct View v = {0};
+    char *body = strchr(request, '\n');
+    if (!body || body - request > 60 || strlen(body + 1) > LIMIT) {
+        disconnect_live();
+        return;
+    }
+    *body++ = 0;
+    if (sscanf(request, "%5u %5u %4u %10u", &v.first, &v.last, &v.pixels, &v.base) != 4 || !v.first ||
+        v.last > 65535 || v.last < v.first || v.last - v.first >= 32 || v.pixels < 64 ||
+        v.pixels > 3072) {
+        disconnect_live();
+        return;
+    }
+    g_autoptr(GString) msg = g_string_new(NULL);
+    const char *err = build(body, &v, msg);
+    if (err) {
+        if (*err) {
+            g_string_assign(msg, err);
+        }
+        g_string_prepend_c(msg, 'E');
+    } else if (v.keep && !v.cancel) {
+        g_string_prepend_c(msg, 'K');
+    } else {
+        g_string_prepend_c(msg, 'R');
+    }
+    frame(msg);
+}
+
 static const char *action(char *op, const char *data, GString *out, const char **mime) {
+    if (eq(op, "sizes")) {
+        if (!render(out, "sizes", NULL)) {
+            return "Cannot read PDF page sizes";
+        }
+        return NULL;
+    }
     if (eq(op, "list")) {
         return list(out);
     }
@@ -438,8 +614,8 @@ static const char *action(char *op, const char *data, GString *out, const char *
     struct View v = {0};
     if (query) {
         *query++ = 0;
-        if (sscanf(query, "first=%7u&last=%7u", &v.first, &v.last) != 2 || !v.first ||
-            v.last > 65535 || v.last < v.first || v.last - v.first >= 32) {
+        if (sscanf(query, "first=%7u&last=%7u", &v.first, &v.last) != 2 || !v.first || v.last > 65535 ||
+            v.last < v.first || v.last - v.first >= 32) {
             return "Invalid viewport";
         }
         *mime = "application/octet-stream";
@@ -556,7 +732,8 @@ static void handle(int fd, const char *host, const char *prefix) {
     if (g_strv_length(req) != 3 || !g_str_has_prefix(req[1], prefix)) {
         return;
     }
-    bool valid = false, have_length = false;
+    bool valid = false, have_length = false, origin = false, websocket = false, version = false;
+    const char *key = NULL;
     guint64 len = 0;
     for (int i = 1; rows[i]; i++) {
         char *value = strchr(rows[i], ':');
@@ -571,9 +748,16 @@ static void handle(int fd, const char *host, const char *prefix) {
             }
             valid = true;
         } else if (!g_ascii_strcasecmp(rows[i], "origin")) {
+            origin = true;
             if (!g_str_has_prefix(value, "http://") || !eq(value + 7, host)) {
                 return;
             }
+        } else if (!g_ascii_strcasecmp(rows[i], "upgrade")) {
+            websocket = !g_ascii_strcasecmp(value, "websocket");
+        } else if (!g_ascii_strcasecmp(rows[i], "sec-websocket-key")) {
+            key = value;
+        } else if (!g_ascii_strcasecmp(rows[i], "sec-websocket-version")) {
+            version = eq(value, "13");
         } else if (!g_ascii_strcasecmp(rows[i], "transfer-encoding")) {
             return;
         } else if (!g_ascii_strcasecmp(rows[i], "content-length")) {
@@ -590,6 +774,10 @@ static void handle(int fd, const char *host, const char *prefix) {
     const char *mime = "text/plain; charset=utf-8", *error = "Unknown request", *status = "200 OK";
     char *op = req[1] + strlen(prefix);
     if (eq(req[0], "GET")) {
+        if (eq(op, "nudge") && origin && websocket && version && !len) {
+            upgrade(fd, key);
+            return;
+        }
         error = get(op, out, &mime);
     } else if (len > LIMIT) {
         error = "File exceeds 8 MiB";
@@ -620,9 +808,10 @@ static void handle(int fd, const char *host, const char *prefix) {
     if (dprintf(fd,
                 "HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nConnection: "
                 "close\r\nCache-Control: no-store\r\nReferrer-Policy: "
-                "no-referrer\r\nContent-Security-Policy: default-src 'self'; script-src "
+                "no-referrer\r\nContent-Security-Policy: default-src 'self'; connect-src 'self' "
+                "ws://%s; script-src "
                 "'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'\r\n\r\n",
-                status, mime, out->len) < 0) {
+                status, mime, out->len, host) < 0) {
         return;
     }
     for (size_t pos = 0; pos < out->len;) {
@@ -695,9 +884,10 @@ static int run(void) {
     if (!g_spawn_async(NULL, args, NULL, G_SPAWN_DO_NOT_REAP_CHILD, NULL, NULL, &pid, NULL)) {
         return 1;
     }
-    struct pollfd fds[] = {{server, POLLIN, 0}, {pidfd_open(pid, 0), POLLIN, 0}};
+    struct pollfd fds[] = {{server, POLLIN, 0}, {pidfd_open(pid, 0), POLLIN, 0}, {-1, POLLIN, 0}};
     while (fds[1].fd >= 0 && !stopping) {
-        if (poll(fds, 2, -1) < 0) {
+        fds[2].fd = channel;
+        if (poll(fds, 3, -1) < 0) {
             if (errno == EINTR) {
                 continue;
             }
@@ -709,6 +899,12 @@ static int run(void) {
                 return 0;
             }
             return 1;
+        }
+        if (fds[2].revents) {
+            live_request();
+        }
+        if (!fds[0].revents) {
+            continue;
         }
         int fd = accept4(server, NULL, NULL, SOCK_CLOEXEC);
         if (fd < 0) {
