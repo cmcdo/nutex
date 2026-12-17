@@ -217,9 +217,9 @@ function nativeCaret(){
  clearTimeout(caretTimer);caretTimer=0;
  blink.style.display='none';src.style.opacity='';
 }
-function updatePosition(){
+function updatePosition(position){
  if(!current)return;
- const {row,column}=cursor();
+ const {row,column}=position||cursor();
  if(activeLine!==row){
   if(painted.has(activeLine))painted.get(activeLine).number.className='lineNo';
   if(painted.has(row))painted.get(row).number.className='lineNo here';
@@ -237,19 +237,22 @@ function followCaret(typing=false){
  if(typing&&rows.length>300&&src.selectionStart===src.selectionEnd&&/^[ -~]*$/.test(rows[row].slice(0,column))){
   clearTimeout(caretTimer);
   blink.style.left=Math.floor(x)+'px';blink.style.top=(top+3)+'px';
-  blink.style.display='block';src.style.opacity='0';
+  if(!caretTimer){blink.style.display='block';src.style.opacity='0'}
   caretTimer=setTimeout(nativeCaret,400);
  }else nativeCaret();
  if(x<pane.scrollLeft)pane.scrollLeft=Math.max(0,x-gutter);
  else if(x+4>pane.scrollLeft+pane.clientWidth)pane.scrollLeft=x+inset-pane.clientWidth;
- highlight();updatePosition();
+ updatePosition({row,column});
 }
-for(const event of ['blur','mousedown','pointerdown','keydown','compositionstart'])src.addEventListener(event,nativeCaret);
+for(const event of ['blur','mousedown','pointerdown','compositionstart'])src.addEventListener(event,nativeCaret);
+src.addEventListener('keydown',e=>{
+ if(e.ctrlKey||e.altKey||e.metaKey||(e.key.length!==1&&e.key!=='Backspace'&&e.key!=='Delete'))nativeCaret();
+});
 pane.addEventListener('scroll',()=>highlight());
 window.addEventListener('resize',refreshCode);
 src.addEventListener('keyup',e=>{if(/^(Arrow|Home|End|Page)/.test(e.key))followCaret()});
-src.addEventListener('click',updatePosition);
-src.addEventListener('mouseup',updatePosition);
+src.addEventListener('click',()=>updatePosition());
+src.addEventListener('mouseup',()=>updatePosition());
 $('theme').onclick=()=>{
  const light=document.body.classList.toggle('paper');
  $('theme').textContent='';$('theme').appendChild(icon(light?'moon':'sun'));
@@ -398,7 +401,7 @@ $('new').onkeydown=e=>{
 function setMain(value){listing(value);drawTree()}
 async function openFile(op,name){
  if(src.value!==saved)throw Error('Save your edits before changing files.');
- clearTimeout(timer);src.disabled=true;try{const file=await api(op,name);if(!file)return;
+ clearScheduled();editView=null;src.disabled=true;try{const file=await api(op,name);if(!file)return;
  const old=fileButtons.get(current);if(old)old.classList.remove('selected');
  const split=file.indexOf('\n');current=file.slice(0,split);$('file').textContent=current.split('/').pop();
  src.value=file.slice(split+1);src.setSelectionRange(0,0);saved=src.value;pane.scrollTop=0;pane.scrollLeft=0;refreshCode();$('dirty').textContent='';$('welcome').style.display='none';updateTitle();updatePosition();
@@ -487,7 +490,12 @@ function reveal(point){
  }
  drawPages();
 }
-function refreshPDF(){glyphPages.clear();revision++;drawPages()}
+// Never pull a user's manual scroll back to a position from an older request.
+function viewport(){return {top:view.scrollTop,left:view.scrollLeft,zoom}}
+function unchangedView(at){return at.zoom===zoom&&at.top===view.scrollTop&&at.left===view.scrollLeft}
+// Track only pages whose displayed content may differ from the last commit.
+const uncertain=new Set();
+function refreshPDF(){uncertain.clear();glyphPages.clear();revision++;drawPages()}
 function receiveNudge(bytes){
  const job=pending;if(!job)return;
  const data=new DataView(bytes),kind=String.fromCharCode(data.getUint8(0));
@@ -495,18 +503,32 @@ function receiveNudge(bytes){
   const text=new TextDecoder().decode(bytes.slice(1)).trim();
   pending=null;
   if(kind!=='E')pdfGeneration++;
-  if(kind==='R'||job.missed||(kind==='E'&&job.painted)||(kind==='K'&&job.seq!==changes))refreshPDF();
-  else if(job.point)drawPages();
-  if(job.seq===changes)statusText(text,kind==='E');
-  checkSizes(job.seq===changes&&kind!=='E'?job.point:null);
+  // A superseded request may have reached disk or painted a provisional
+  // page. Reconcile once after the burst, not by launching PNG renders on
+  // every cancelled keystroke.
+  const stale=job.seq!==changes;
+  if(kind==='R'||job.missed){for(const i of shown.keys())uncertain.add(i)}
+  else if(kind==='E'||stale){for(const i of job.painted)uncertain.add(i)}
+  else for(const i of job.painted)uncertain.delete(i);
+  if(!stale){
+   for(const i of uncertain){
+    const box=shown.get(i);if(box)box.version=undefined;
+    glyphPages.delete(i+1);
+   }
+   if(uncertain.size||job.point)drawPages();
+   uncertain.clear();
+   statusText(text,kind==='E');
+   checkSizes(kind!=='E'&&unchangedView(job.at)?job.point:null);
+  }
   job.resolve();return;
  }
  const generation=data.getUint32(1,true),n=data.getUint32(5,true);
  if(epoch!==generation){fonts.clear();epoch=generation;glyphPages.clear()}
  try{
   if(kind==='F'){fonts.add(n,bytes.slice(9));return}
-  if(job.seq!==changes)return;
+  if(job.seq!==changes){if(kind!=='S')uncertain.add(n-1);return}
   if(kind==='S'){
+   if(!unchangedView(job.at)){job.missed=true;return}
    job.point={page:n,x:data.getUint32(9,true)/100,y:data.getUint32(13,true)/100};
    // A jump may leave an edge of the old viewport in sight. Reconcile
    // any such page outside the requested range with the committed PDF.
@@ -514,9 +536,9 @@ function receiveNudge(bytes){
    for(const [i,box] of shown){
     if(i+1<first||i+1>last){box.version=undefined;glyphPages.delete(i+1)}
    }
-   reveal(job.point);return;
+   reveal(job.point);job.at=viewport();return;
   }
-  job.painted=true;
+  job.painted.add(n-1);
   const box=shown.get(n-1);
   if(!box)return;
   if(box.pixels!==job.pixels||bytes.byteLength<=9){job.missed=true;return}
@@ -547,11 +569,14 @@ function receiveNudge(bytes){
 // never between a page announcement and painting it.
 function checkSizes(point){
  clearTimeout(sizeTimer);
- const file=main;
+ const file=main,at=viewport(),seq=changes;
  sizeTimer=setTimeout(()=>run(async()=>{
-  if(file!==main||!ratios.length)return;
+  if(file!==main||!ratios.length||seq!==changes)return;
   const sizes=metrics((await api('sizes')).trim().split('\n'));
-  if(sizes.length!==ratios.length||sizes.some((x,i)=>x!==ratios[i])){ratios=sizes;layoutPages();if(point)reveal(point)}
+  if(sizes.length!==ratios.length||sizes.some((x,i)=>x!==ratios[i])){
+   const follow=point&&seq===changes&&unchangedView(at);
+   ratios=sizes;layoutPages();if(follow)reveal(point);
+  }
  }),180);
 }
 async function nudge(text,seq){
@@ -561,7 +586,7 @@ async function nudge(text,seq){
  const pixels=shown.get(first-1).pixels,base=shown.get(first-1).serial||0;
  clearTimeout(sizeTimer);
  await new Promise((resolve,reject)=>{
-  pending={seq,pixels,first,base,resolve,reject,missed:false,painted:false};
+  pending={seq,pixels,first,base,resolve,reject,missed:false,painted:new Set(),at:editView||viewport()};
   socket.send(first+' '+last+' '+pixels+' '+base+' '+(row+1)+' '+byteColumn+'\n'+text);
  });
 }
@@ -633,6 +658,7 @@ function layoutPages(){
 view.addEventListener('scroll',drawPages);
 window.addEventListener('resize',layoutPages);
 function showBuild(result){
+ uncertain.clear();
  const lines=result.trim().split('\n');statusText(lines.shift());
  const sizes=metrics(lines);
  $('note').style.display='none';revision++;
@@ -641,21 +667,33 @@ function showBuild(result){
  ratios=sizes;
  layoutPages();
 }
-let live=false,timer=0,changes=0;
+let live=false,timer=0,changes=0,lastRequest=-Infinity,lastInput=-Infinity,editView=null;
+function clearScheduled(){clearTimeout(timer);timer=0}
 function setLive(value){
- live=value;clearTimeout(timer);$('live').setAttribute('aria-pressed',String(value));$('liveLabel').textContent=value?'Live on':'Live off';
+ live=value;clearScheduled();$('live').setAttribute('aria-pressed',String(value));$('liveLabel').textContent=value?'Live on':'Live off';
  $('live').className=value?'active':'';
+ editView=null;
+ if(!live&&uncertain.size)refreshPDF();
 }
 function schedule(){
- clearTimeout(timer);
  if(!live||!main||!current)return;
- const seq=changes, file=current;
- timer=setTimeout(()=>run(async()=>{
-  if(live&&seq===changes&&file===current)await compile(false);
- }),1);
+ editView=viewport();clearTimeout(sizeTimer);
+ // An isolated edit goes out at once. Wait briefly for another repeat in
+ // a burst, but still send the newest buffer every 64 ms while typing.
+ const now=performance.now(),file=current;
+ if(timer&&now-lastRequest>=64)return;
+ const delay=now-lastInput<30?Math.max(1,Math.min(21,64-(now-lastRequest))):1;
+ lastInput=now;
+ clearScheduled();
+ const ticket=setTimeout(()=>run(async()=>{
+  if(ticket!==timer)return;
+  timer=0;
+  if(live&&file===current)await compile(false);
+ }),delay);
+ timer=ticket;
 }
 async function compile(manual){
- clearTimeout(timer);
+ clearScheduled();lastRequest=performance.now();
  if(manual){await save();if(!main)setMain(await api('main'));setLive(true)}
  const text=sourceText,seq=changes;
  if(!manual&&text!==saved&&ratios.length&&socket&&socket.readyState===1){
