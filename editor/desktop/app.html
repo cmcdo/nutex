@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset="utf-8"><title>NuTeX Studio</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#161b23;color:#dce1e9;font:14px sans-serif}header,footer,.bar{display:flex;align-items:center;gap:10px;padding:0 14px}header{height:56px;background:#1d2530;border-bottom:1px solid #384352}strong{font: bold 23px serif;color:#97e6d3;margin-right:14px}button,input{font:inherit;border:1px solid #415063;border-radius:5px;color:inherit;background:#273343;padding:7px 11px;cursor:pointer}button:hover{background:#354761}#build{background:#98e5cd;color:#15342d;border:0;font-weight:bold}main{display:flex;height:calc(100vh - 90px)}aside{width:20%;padding:15px 10px;overflow:auto;background:#1c232e}section{width:41%;min-width:0;border-left:1px solid #354150}article{width:39%;min-width:0;background:#333c49}.bar{height:46px;background:#222c39;overflow:hidden}#source{display:block;width:100%;height:calc(100% - 46px);padding:20px;font:15px/1.6 monospace;color:#e0e7ef;background:#151b24;border:none;outline:none;resize:none;tab-size:4}#view{overflow:auto;height:calc(100% - 46px);padding:14px}img{display:block;width:100%;box-shadow:0 3px 15px #171923}footer{height:34px;font-size:13px;background:#203339;color:#a2e6d4}#title,#root,#file,#status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}#root{margin:12px 0;font:12px monospace;color:#a2b8ce}#files button{display:block;width:100%;text-align:left;margin:1px 0;border:none;background:transparent;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#files button:hover{background:#293949}.folder{color:#8cddd2}#new{width:100%;margin-top:10px}#sheets{position:relative;width:100%}.sheet{position:absolute;left:0;right:0;background:white;color:#253242}.sheet img{height:100%}#counter{flex:1;text-align:center}#live.active{color:#98e5cd;border-color:#58988a}#note{padding:14px;color:#d2dce8}small{letter-spacing:2px;color:#a6b4c4}#save,#build{min-width:74px}
+*{box-sizing:border-box}body{margin:0;background:#161b23;color:#dce1e9;font:14px sans-serif}header,footer,.bar{display:flex;align-items:center;gap:10px;padding:0 14px}header{height:56px;background:#1d2530;border-bottom:1px solid #384352}strong{font: bold 23px serif;color:#97e6d3;margin-right:14px}button,input{font:inherit;border:1px solid #415063;border-radius:5px;color:inherit;background:#273343;padding:7px 11px;cursor:pointer}button:hover{background:#354761}#build{background:#98e5cd;color:#15342d;border:0;font-weight:bold}main{display:flex;height:calc(100vh - 90px)}aside{width:20%;padding:15px 10px;overflow:auto;background:#1c232e}section{width:41%;min-width:0;border-left:1px solid #354150}article{width:39%;min-width:0;background:#333c49}.bar{height:46px;background:#222c39;overflow:hidden}#source{display:block;width:100%;height:calc(100% - 46px);padding:20px;font:15px/1.6 monospace;color:#e0e7ef;background:#151b24;border:none;outline:none;resize:none;tab-size:4}#view{overflow:auto;height:calc(100% - 46px);padding:14px}img{display:block;width:100%;box-shadow:0 3px 15px #171923}footer{height:34px;font-size:13px;background:#203339;color:#a2e6d4}#title,#root,#file,#status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}#root{margin:12px 0;font:12px monospace;color:#a2b8ce}#files button{display:block;width:100%;text-align:left;margin:1px 0;border:none;background:transparent;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#files button:hover{background:#293949}.folder{color:#8cddd2}#new{width:100%;margin-top:10px}#sheets{position:relative;width:100%}.sheet{position:absolute;left:0;right:0;background:white;color:#253242}.sheet img,.sheet canvas{display:block;width:100%;height:100%}#counter{flex:1;text-align:center}#live.active{color:#98e5cd;border-color:#58988a}#note{padding:14px;color:#d2dce8}small{letter-spacing:2px;color:#a6b4c4}#save,#build{min-width:74px}
 html,body{height:100%;overflow:hidden}
 main,section,article{min-height:0;overflow:hidden}
 #code{overflow:auto;height:calc(100% - 46px);background:#151b24}
@@ -115,6 +115,53 @@ function firstPage(y){
  while(lo+1<hi){const mid=Math.floor((lo+hi)/2);if(offsets[mid]<=y)lo=mid;else hi=mid}
  return lo;
 }
+// The compiler assigns font ids for the lifetime of one serve process.
+const fonts=new FontCache();
+let epoch=0, glyphPages=new Map();
+async function streamBuild(op,body){
+ const first=firstPage(view.scrollTop)+1;
+ const last=Math.min(first+31,firstPage(view.scrollTop+view.clientHeight)+1);
+ const response=await fetch(location.pathname+op+'?first='+first+'&last='+last,{method:'POST',body});
+ if(!response.ok)throw Error(await response.text());
+ // LE32 epoch, text length, status + ratios, then (page, length, NUGP) records.
+ const bytes=await response.arrayBuffer(), data=new DataView(bytes);
+ const generation=data.getUint32(0,true), length=data.getUint32(4,true);
+ if(epoch!==generation){epoch=generation;fonts.clear()}
+ const result=new TextDecoder().decode(new Uint8Array(bytes,8,length));
+ const pages=new Map(), missing=new Set();
+ for(let pos=8+length;pos<bytes.byteLength;){
+  const n=data.getUint32(pos,true), size=data.getUint32(pos+4,true);pos+=8;
+  try{
+   const page=decodePage(bytes.slice(pos,pos+size));pages.set(n,page);
+   for(const face of page.faces)if(!fonts.get(face.font))missing.add(face.font);
+  }catch(e){console.warn('Glyph page:',e.message)}
+  pos+=size;
+ }
+ await Promise.all(Array.from(missing,async id=>{
+  try{
+   const res=await fetch(location.pathname+'font/'+epoch+'/'+id);
+   if(res.ok)fonts.add(id,await res.arrayBuffer());
+  }catch(e){console.warn('Glyph font:',e.message)}
+ }));
+ return {result,pages};
+}
+function paintGlyphs(box,page,pixels){
+ if(!page)return false;
+ const pxPerSp=pixels/page.width_sp, height=Math.round(pxPerSp*page.height_sp);
+ if(height<1||height>4096)return false;
+ try{
+  let canvas=box.canvas;
+  if(!canvas||canvas.width!==pixels||canvas.height!==height||box.epoch!==epoch){
+   canvas=document.createElement('canvas');canvas.width=pixels;canvas.height=height;
+  }
+  const drawn=drawPage(canvas,page,fonts,pxPerSp,canvas===box.canvas?box.previous:null);
+  if(drawn.error)throw Error(drawn.error);
+  if(canvas!==box.canvas){box.textContent='';box.appendChild(canvas);box.canvas=canvas}
+  box.previous={page,pxPerSp};box.epoch=epoch;
+  box.title='NuTeX glyph preview';
+  return true;
+ }catch(e){console.warn('Glyph fallback:',e.message);return false}
+}
 function drawPages(){
  if(!ratios.length)return;
  const top=view.scrollTop, first=firstPage(top), last=firstPage(top+view.clientHeight);
@@ -130,6 +177,8 @@ function drawPages(){
   if(box.version===revision&&box.pixels===pixels)continue;
   box.pixels=pixels;
   box.version=revision;
+  if(paintGlyphs(box,glyphPages.get(i+1),pixels))continue;
+  box.canvas=null;box.previous=null;box.title='PDF preview';
   const img=document.createElement('img'), version=revision;
   img.alt='Page '+(i+1);
   img.onload=()=>{if(box.version===version&&box.pixels===pixels&&shown.get(i)===box){box.textContent='';box.appendChild(img)}};
@@ -173,15 +222,15 @@ function schedule(){
  const seq=changes, file=current;
  timer=setTimeout(()=>run(async()=>{
   if(live&&seq===changes&&file===current)await compile(false);
- }),40);
+ }),16);
 }
 async function compile(manual){
  clearTimeout(timer);
  if(manual){await save();if(!main)listing(await api('main'));setLive(true)}
  const text=src.value,seq=changes;
  statusText('Building…');
- const result=text===saved?await api('build'):await api('live',text);
- if(seq===changes)showBuild(result);
+ const {result,pages}=text===saved?await streamBuild('build',''):await streamBuild('live',text);
+ if(seq===changes){glyphPages=pages;showBuild(result)}
 }
 $('live').onclick=()=>run(async()=>{
  if(live){setLive(false);statusText('Live preview paused');return}
